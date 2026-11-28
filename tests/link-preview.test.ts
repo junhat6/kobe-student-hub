@@ -75,6 +75,14 @@ describe('fetchableUrl', () => {
       'file:///etc/passwd',
       'javascript:alert(1)',
       O + '/articles/x',
+      // #365: more than one trailing dot, and empty labels.
+      'http://localhost../',
+      'http://metadata.google.internal../',
+      'http://foo.local../',
+      'https://hub.example.invalid../',
+      'https://a..example.com/',
+      // #365: short as written, over the bound once percent-encoded.
+      'https://a.example.com/' + 'あ'.repeat(600),
       'https://example.com/' + 'a'.repeat(2100),
     ])
       expect(fetchableUrl(url, O), url).toBeNull();
@@ -234,5 +242,36 @@ describe('/api/link-preview', () => {
     expect(
       (await db.prepare('SELECT COUNT(*) n FROM link_previews').first<{ n: number }>())?.n,
     ).toBe(0);
+  });
+
+  it('lets an anonymous reader fetch only a URL that stands on its own line in a public body (#365)', async () => {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO public_profiles(id,display_name,department,year_label,bio,initials) VALUES('lp-author','架空','','','','架')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO content(id,kind,title,summary,body,tags_json,author_id,audience,prerequisite,outcome,updated_at,minutes,related_ids_json,status,is_sample) VALUES('lp-1','article','t','s',?,'[]','lp-author','','','','2026-11-29',1,'[]','published',0)",
+      )
+      .bind('前置き\nhttps://zenn.dev/someone/articles/abcdef  \n後ろ')
+      .run();
+    try {
+      const calls: Calls = [];
+      const handler = createLinkPreviewHandler(db, O, {
+        clock: () => NOW,
+        fetcher: site(
+          { 'https://zenn.dev/someone/articles/abcdef': htmlPage('<title>記事</title>') },
+          calls,
+        ),
+      });
+      expect((await handler(ask('https://zenn.de')))?.status).toBe(204);
+      expect((await handler(ask('https://zenn.dev/someone/articles/a')))?.status).toBe(204);
+      expect(calls).toEqual([]);
+      expect((await handler(ask('https://zenn.dev/someone/articles/abcdef')))?.status).toBe(200);
+      expect(calls).toEqual(['https://zenn.dev/someone/articles/abcdef']);
+    } finally {
+      await db.prepare("DELETE FROM content WHERE id='lp-1'").run();
+    }
   });
 });

@@ -57,8 +57,10 @@ export function fetchableUrl(raw: unknown, ownOrigin = ''): URL | null {
   }
   if (!['http:', 'https:'].includes(url.protocol)) return null;
   if (url.username || url.password || url.port) return null;
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (!host || host.startsWith('[') || host.includes(':')) return null;
+  // #365: every trailing dot goes ("localhost.." is localhost), and an empty label is refused.
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+  if (!host || host.startsWith('[') || host.includes(':') || host.split('.').includes(''))
+    return null;
   // Every IPv4 spelling (decimal, octal, hex, short) is normalised to dotted form by the URL parser.
   if (/^[0-9.]+$/.test(host)) return null;
   if (!host.includes('.')) return null;
@@ -69,7 +71,8 @@ export function fetchableUrl(raw: unknown, ownOrigin = ''): URL | null {
     return null;
   }
   url.hash = '';
-  return url;
+  // #365: the normalised form (percent-encoded) is what is fetched and stored, so bound it too.
+  return url.href.length > LINK_PREVIEW_URL_MAX ? null : url;
 }
 
 type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
@@ -385,14 +388,18 @@ async function publiclyLinked(db: D1Database, raw: string): Promise<boolean> {
     // keep the raw form only
   }
   for (const form of [...forms]) if (/^http:\/\/www\./i.test(form)) forms.add(form.slice(7));
+  // #365: a substring match let any prefix of a public URL ("https://zenn.de") be fetched. Only a
+  // whole line equal to the URL counts, which is exactly the line a card is drawn from.
+  const onItsOwnLine = (text: string, form: string) =>
+    text.split('\n').some((line) => line.trim() === form);
   for (const form of forms) {
-    const row = await db
+    const rows = await db
       .prepare(
-        "SELECT 1 FROM content WHERE status='published' AND is_sample=0 AND instr(body,?1)>0 UNION ALL SELECT 1 FROM project_publications WHERE status='published' AND instr(description,?1)>0 LIMIT 1",
+        "SELECT body text FROM content WHERE status='published' AND is_sample=0 AND instr(body,?1)>0 UNION ALL SELECT description text FROM project_publications WHERE status='published' AND instr(description,?1)>0 LIMIT 10",
       )
       .bind(form)
-      .first();
-    if (row) return true;
+      .all<{ text: string }>();
+    if (rows.results.some((row) => onItsOwnLine(row.text, form))) return true;
   }
   return false;
 }
