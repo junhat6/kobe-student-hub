@@ -250,6 +250,22 @@
       "status": "unverified",
       "evidence": "実装と検査（2026-11-29）。R2 の独立検証と本番 release 待ち。",
       "production": "closed"
+    },
+    {
+      "id": "G16",
+      "objective": "O3",
+      "capability": "記事・作品のハイブリッド検索（キーワード＝D1 FTS5 trigram、意味＝Workers AI bge-m3 ＋ Vectorize、RRF で混ぜる。2026-11-29 オーナー依頼）",
+      "risk": "R2",
+      "acceptance": [
+        "1. GET /api/search?q= は公開 DTO のカードだけを返し、毎回の結果を既存の公開判定（記事は publicArticleSqlBounds、作品は bounded・profile）で絞る。索引に古い行があっても非公開は出ない（tests/search.test.ts）",
+        "2. 下書きの表は索引の trigger の対象に無い。公開停止・通報の非表示・運営の判断・削除で、キーワード索引の行は同じ文で消え、Vectorize のベクトルは次の書き込みか 15 分以内の cron で消える（tests/search.test.ts）",
+        "3. 意味検索が 220ms を超える・失敗する・binding が無いときも、キーワードの結果を 200 で返す（tests/search.test.ts）",
+        "4. 本番で検索の応答時間を 50 回以上測り、p50 と p95 を evidence に書いてある（目標 p95 300ms 以下。超えたら loop:growth の Issue）",
+        "5. 月の費用見込み（Workers AI のニューロン、Vectorize の保存・問い合わせ次元）が DECISIONS にあり、Workers Paid の含み分と無料枠に収まる"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
     }
   ],
   "health": [
@@ -270,7 +286,7 @@
     {
       "id": "H3",
       "objective": "O4",
-      "check": "Workers の要求数・D1 の読み取り行と書き込み行・R2 の容量の月の見込みが、契約の含み分の 50% 未満",
+      "check": "Workers の要求数・D1 の読み取り行と書き込み行・R2 の容量・Vectorize の保存と問い合わせの次元数の月の見込みが契約の含み分の 50% 未満で、Workers AI の 1 日のニューロンが無料枠（10,000）の 50% 未満",
       "severity": "P1",
       "by": "ops"
     },

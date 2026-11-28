@@ -1,0 +1,291 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from './helpers/worker-modules';
+import { applyFixtureMigrations } from './helpers/migrations';
+import type { PublicSearchResult } from '../src/types';
+import { fuseRanks, normalizeSearchQuery } from '../worker/search';
+
+// 2026-11-29 意味検索：公開中の記事・作品だけが索引に入り、非公開・削除で消え、意味検索が落ちても返ること。
+const O = 'https://app.example.invalid';
+const NOW = 1800000000000;
+let mf: Miniflare;
+let db: D1Database;
+const id = () => crypto.randomUUID();
+const ids = {
+  docker: id(),
+  unity: id(),
+  hidden: id(),
+  sample: id(),
+  project: id(),
+  privateAuthor: id(),
+};
+
+async function article(
+  contentId: string,
+  title: string,
+  body: string,
+  options: { status?: string; sample?: number; tags?: string[] } = {},
+) {
+  const tags = JSON.stringify(options.tags ?? []);
+  if (options.sample) {
+    await db
+      .prepare(
+        "INSERT INTO content(id,kind,title,summary,body,tags_json,author_id,audience,prerequisite,outcome,updated_at,minutes,related_ids_json,status,is_sample) VALUES(?,'article',?,'',?,?,'search-author','','','','2027-01-15',5,'[]','published',1)",
+      )
+      .bind(contentId, title, body, tags)
+      .run();
+    return;
+  }
+  // 本番と同じ経路：下書き → article_publications の trigger が content を作る。
+  const draft = id();
+  await db
+    .prepare(
+      "INSERT INTO private_article_drafts(id,owner_account_id,title,body,version,updated_at_ms) VALUES(?,'account-a',?,?,1,0)",
+    )
+    .bind(draft, title, body)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO article_publications(content_id,owner_account_id,draft_id,public_profile_id,source_version,summary,tags_json,audience,prerequisite,outcome,minutes,published_at_ms) VALUES(?,'account-a',?,'search-author',1,'',?,'','','',5,?)",
+    )
+    .bind(contentId, draft, tags, NOW)
+    .run();
+  if (options.status)
+    await db
+      .prepare('UPDATE content SET status=? WHERE id=?')
+      .bind(options.status, contentId)
+      .run();
+}
+async function search(q: string, path = '/api/search?q=' + encodeURIComponent(q)) {
+  const response = await mf.dispatchFetch(O + path);
+  return { status: response.status, body: (await response.json()) as PublicSearchResult };
+}
+const titles = (r: PublicSearchResult) => [
+  ...r.articles.map((c) => c.entry.title),
+  ...r.projects.map((c) => c.project.title),
+];
+const sync = async () => (await mf.dispatchFetch(O + '/fixture/sync')).json();
+const state = async () =>
+  (await (await mf.dispatchFetch(O + '/fixture/state')).json()) as {
+    vectors: string[];
+    embed: number;
+    texts: string[];
+  };
+const mode = (m: string) => mf.dispatchFetch(O + '/fixture/mode?mode=' + m);
+
+beforeAll(async () => {
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: workerModules('.worker/search-test.js'),
+      compatibilityDate: '2026-11-03',
+      compatibilityFlags: ['nodejs_compat'],
+      d1Databases: ['DB'],
+    }),
+  );
+  db = (await mf.getD1Database('DB')) as unknown as D1Database;
+  await applyFixtureMigrations(db);
+  await db
+    .prepare(
+      "INSERT INTO private_accounts(id,google_subject,email,status,created_at_ms) VALUES('account-a','subject-a','a@st.kobedenshi.ac.jp','active',0)",
+    )
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO public_profiles(id,display_name,department,year_label,bio,initials,is_sample) VALUES('search-author','検索太郎','','','','検',0)",
+    )
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO account_public_profiles(owner_account_id,public_profile_id) VALUES('account-a','search-author')",
+    )
+    .run();
+  await article(
+    ids.docker,
+    'Docker のビルドが通らないときの直し方',
+    'コンテナを立ち上げるとエラーが出た。原因はポートの重複だった。',
+    { tags: ['Docker'] },
+  );
+  await article(ids.unity, 'Unity で2Dゲームを作った', 'C# のスクリプトで敵の動きを書いた。');
+  await article(ids.hidden, '非公開の Docker メモ', 'コンテナの下書き的なメモ', {
+    status: 'hidden',
+  });
+  await article(ids.sample, 'サンプルの Docker 記事', 'コンテナ', { sample: 1 });
+  // 索引が古い場合の再現：非公開の記事を指す行が索引に残っていても、公開判定で落ちて結果に出ない。
+  await article(ids.privateAuthor, 'Docker 入門の記録', 'コンテナの基本', { status: 'hidden' });
+  await db
+    .prepare("INSERT INTO search_documents(kind,item_id,listed,revision) VALUES('article',?,1,1)")
+    .bind(ids.privateAuthor)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO search_text(rowid,title,body) SELECT doc,'Docker 入門の記録','コンテナの基本' FROM search_documents WHERE item_id=?",
+    )
+    .bind(ids.privateAuthor)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO project_publications(id,owner_account_id,draft_id,public_profile_id,source_version,title,description,github_url,demo_url,published_at_ms,status) VALUES(?,'account-a',NULL,'search-author',1,'配色を選ぶツール','Figma の色をそろえるためのツール','','',?,'published')",
+    )
+    .bind(ids.project, NOW)
+    .run();
+}, 60000);
+afterAll(() => mf?.dispose());
+
+describe('search index contents', () => {
+  it('indexes only published, non-sample articles and published projects', async () => {
+    const rows = await db
+      .prepare('SELECT kind,item_id,listed FROM search_documents ORDER BY doc')
+      .all<{ kind: string; item_id: string; listed: number }>();
+    const indexed = rows.results.map((r) => r.item_id);
+    expect(indexed).toEqual(
+      expect.arrayContaining([ids.docker, ids.unity, ids.privateAuthor, ids.project]),
+    );
+    expect(indexed).not.toContain(ids.hidden);
+    expect(indexed).not.toContain(ids.sample);
+    const text = await db.prepare('SELECT count(*) n FROM search_text').first<{ n: number }>();
+    expect(text?.n).toBe(4);
+    // 下書きの表は索引の trigger の対象にない
+    const drafts = await db
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE type='trigger' AND name LIKE 'search_%' AND (tbl_name LIKE '%draft%')",
+      )
+      .first<{ n: number }>();
+    expect(drafts?.n).toBe(0);
+  });
+
+  it('embeds pending public items once, from public rows only', async () => {
+    await sync();
+    const s = await state();
+    expect(s.vectors).toEqual(['a:' + ids.docker, 'a:' + ids.unity, 'p:' + ids.project].sort());
+    // 索引に古い行が残っていても、埋め込む文は公開中の行からしか読まないので、非公開の記事は埋め込まれない。
+    expect(s.texts.join('\n')).not.toContain('コンテナの基本');
+    expect(s.texts.join('\n')).not.toContain('非公開の Docker メモ');
+    const before = s.embed;
+    await sync();
+    expect((await state()).embed).toBe(before);
+  });
+});
+
+describe('GET /api/search', () => {
+  it('finds articles by 2-character and longer keywords, and by author name', async () => {
+    expect(titles((await search('docker')).body)).toContain(
+      'Docker のビルドが通らないときの直し方',
+    );
+    expect(titles((await search('ゲーム')).body)).toEqual(['Unity で2Dゲームを作った']);
+    expect(titles((await search('ポートの重複')).body)).toEqual([
+      'Docker のビルドが通らないときの直し方',
+    ]);
+    expect(titles((await search('検索太郎')).body)).toEqual(
+      expect.arrayContaining(['Unity で2Dゲームを作った', '配色を選ぶツール']),
+    );
+  });
+
+  it('finds by meaning when no word matches', async () => {
+    const { status, body } = await search('環境構築でハマった');
+    expect(status).toBe(200);
+    expect(body.semantic).toBe(true);
+    expect(titles(body)[0]).toBe('Docker のビルドが通らないときの直し方');
+    expect(titles(body)).not.toContain('Unity で2Dゲームを作った');
+  });
+
+  it('never returns hidden, sample, or non-public-author items even if the index has them', async () => {
+    const all = titles((await search('docker')).body).concat(
+      titles((await search('コンテナ')).body),
+    );
+    expect(all).not.toContain('非公開の Docker メモ');
+    expect(all).not.toContain('サンプルの Docker 記事');
+    expect(all).not.toContain('Docker 入門の記録');
+  });
+
+  it('removes an article from both indexes when it stops being public, and re-adds it', async () => {
+    await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(ids.docker).run();
+    expect(titles((await search('ポートの重複')).body)).toEqual([]);
+    expect(titles((await search('環境構築で困った')).body)).not.toContain(
+      'Docker のビルドが通らないときの直し方',
+    );
+    await sync();
+    expect((await state()).vectors).not.toContain('a:' + ids.docker);
+    const row = await db
+      .prepare('SELECT count(*) n FROM search_documents WHERE item_id=?')
+      .bind(ids.docker)
+      .first<{ n: number }>();
+    expect(row?.n).toBe(0);
+
+    await db.prepare("UPDATE content SET status='published' WHERE id=?").bind(ids.docker).run();
+    expect(titles((await search('ポートの重複')).body)).toHaveLength(1);
+    await sync();
+    expect((await state()).vectors).toContain('a:' + ids.docker);
+  });
+
+  it('re-embeds after a public revision and removes deleted projects', async () => {
+    await db
+      .prepare("UPDATE content SET body='ネットワーク設定の見直しで直った' WHERE id=?")
+      .bind(ids.unity)
+      .run();
+    expect(titles((await search('ネットワーク設定')).body)).toEqual(['Unity で2Dゲームを作った']);
+    const before = (await state()).texts.length;
+    await sync();
+    const after = (await state()).texts.slice(before);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toContain('ネットワーク設定の見直し');
+
+    await db
+      .prepare("UPDATE project_publications SET status='deleted' WHERE id=?")
+      .bind(ids.project)
+      .run();
+    expect(titles((await search('配色')).body)).toEqual([]);
+    await sync();
+    expect((await state()).vectors).not.toContain('p:' + ids.project);
+  });
+
+  it('answers with keyword results when semantic search is slow, failing, or unbound', async () => {
+    await mode('slow');
+    const started = Date.now();
+    const slow = await search('コンテナ ポート');
+    expect(Date.now() - started).toBeLessThan(550);
+    expect(slow.body.semantic).toBe(false);
+    expect(titles(slow.body)).toContain('Docker のビルドが通らないときの直し方');
+    await mode('fail');
+    const failed = await search('コンテナ 重複');
+    expect(failed.status).toBe(200);
+    expect(failed.body.semantic).toBe(false);
+    expect(titles(failed.body)).toContain('Docker のビルドが通らないときの直し方');
+    await mode('ok');
+    const unbound = await mf.dispatchFetch(
+      O + '/fixture/no-bindings?q=' + encodeURIComponent('ゲーム'),
+    );
+    const body = (await unbound.json()) as PublicSearchResult;
+    expect(body.semantic).toBe(false);
+    expect(titles(body)).toEqual(['Unity で2Dゲームを作った']);
+  });
+
+  it('accepts only q, within bounds, with GET', async () => {
+    expect((await search('', '/api/search?q=')).status).toBe(400);
+    expect((await search('', '/api/search')).status).toBe(400);
+    expect((await search('', '/api/search?q=a&type=article')).status).toBe(400);
+    expect((await search('', '/api/search?q=' + 'あ'.repeat(101))).status).toBe(400);
+    const post = await mf.dispatchFetch(O + '/api/search?q=docker', { method: 'POST' });
+    expect(post.status).toBe(405);
+    const ok = await mf.dispatchFetch(O + '/api/search?q=%22docker%22%20OR%20*');
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
+describe('helpers', () => {
+  it('normalizes width and spacing', () => {
+    expect(normalizeSearchQuery('  ＤＯＣＫＥＲ　環境 ')).toBe('docker 環境');
+    expect(normalizeSearchQuery('\u0000')).toBeNull();
+  });
+  it('fuses rankings so items found by both lead', () => {
+    const a = { kind: 'article' as const, id: '1' };
+    const b = { kind: 'article' as const, id: '2' };
+    const c = { kind: 'project' as const, id: '3' };
+    expect(
+      fuseRanks([
+        [a, b],
+        [b, c],
+      ]).map((h) => h.id),
+    ).toEqual(['2', '1', '3']);
+  });
+});

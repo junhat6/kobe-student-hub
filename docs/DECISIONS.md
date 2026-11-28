@@ -2,6 +2,18 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-11-29 — 記事・作品の検索をハイブリッド（キーワード＋意味）にする（オーナー依頼）
+
+オーナーの依頼：学生が言い回しを気にせず探せるようにする（例：「環境構築でハマった」で Docker のエラー記事が出る）。応答は速く保つ（p95 300ms 以下）。台帳は [growth.json](loop/growth.json) の G16。
+
+1. **形：** `GET /api/search?q=`（匿名・q だけ・1〜100 文字）。キーワードは D1 の FTS5（`tokenize='trigram'`）、意味は Workers AI の `@cf/baai/bge-m3`（1024 次元）で問い合わせ文を 1 本だけ埋め込み、Vectorize（index `kobe-student-hub-search`、cosine）で近いものを引く。2 つの順位は RRF（k=60）で混ぜ、最後に既存の公開判定（記事は `publicArticleSqlBounds`、作品は `bounded`・`profile`）で絞って公開 DTO のカードにする。検索画面はキーワードがあるときだけこの API を使い、無いときは従来の新着一覧を絞る。MCP にも同じ検索を `search_public`（読み取りだけ）として足した。
+2. **日本語の分かち書き：** trigram にした。辞書も前処理も要らず、部分一致で引ける。3 文字以上の語は索引（MATCH）、2 文字以下（「環境」「色」）は同じ表の上の `instr()` で絞る。公開分だけの小さな表なので走査で足りる。採らなかった案：(a) 自前の bigram の転置表 — 仮想表を避けられるが、索引の保守を自分で書くことになる。(b) 形態素解析 — Worker に辞書を載せる重さに見合わない。FTS5 の仮想表があると D1 の export が使えないが、このリポジトリのバックアップは Time Travel で export を使っていない。
+3. **索引に入るもの・消えるもの（R2）：** 索引は migration 0058 の trigger が `content`（`kind='article' AND is_sample=0 AND status='published'`）と `project_publications`（`status='published'`）の INSERT・UPDATE・DELETE と同じ文の中で書く。公開停止・通報の非表示・運営の判断・削除は、どの経路でも最後にこの 2 表を変えるので、経路ごとに呼び出しを足す必要がなく、漏れない。下書きの表は trigger の対象に無い。Vectorize は D1 の外なので、trigger は「消す・作り直す」の印（`search_documents.listed` と `revision`）だけを付け、Worker が書き込みの後（waitUntil）と 15 分ごとの cron で印を消化する。消えるまでの間も、結果は毎回公開判定で絞るので非公開は出ない。埋め込む文は公開中の行からしか読まない。Vectorize に置くのは id（`a:<uuid>` / `p:<uuid>`）とベクトルだけ。既存の公開分は最初の cron で一度だけまとめて埋め込まれる。
+4. **モデルの選び方（2026-11-29 に架空の 6 記事・8 問い合わせで測った）：** bge-m3 は 1 本の埋め込みが約 155ms（手元からの中継込み）で、関係ありが 0.54〜0.58、関係なしが 0.26〜0.46 と差が小さい。embeddinggemma-300m は差がはっきりしていた（無関係は 0.14 未満）が 2026-11-20 で非推奨になった。後継の embeddinggemma-2 は 1 本 0.5〜1.9 秒で速さの目標に合わない。qwen3-embedding-0.6b は 0.8 秒、plamo-embedding-1b は 2048 次元で Vectorize の上限（1536）を超える。そこで bge-m3 にし、差の小ささは「下限 0.45 以上かつ最上位から 0.05 以内」の 2 条件で補う。
+5. **速さ：** 意味検索は 220ms で打ち切り、間に合わなければキーワードの結果だけを返す。打ち切った後も waitUntil で最後まで走らせ、問い合わせ文ごとの id の並びを Cache API に 10 分置くので、同じ問い合わせの 2 回目は埋め込みを作らない。キャッシュの鍵は問い合わせ文の SHA-256。
+6. **費用の見込み（Workers Paid の含み分・無料枠の中）：** 公開分が 30 件・月 3,000 回の検索（いまの流入には多め）として、Vectorize の保存は 30×1024≈3 万次元（含み分 1,000 万）、問い合わせは（3,000＋30）×1024≈310 万次元（含み分 5,000 万の 6%）。含み分を超えるのはキャッシュに当たらない問い合わせが月 約 4.8 万回からで、超えた分は 100 万次元あたり $0.01（月 10 万回で約 $0.5）。Workers AI は 1 件の埋め込みが 2,000 文字まで（約 2,000 トークン≈2 ニューロン）、問い合わせ 1 本が数十トークンで、1 日の無料枠 10,000 ニューロンに対して 1% にも届かない。D1 は 1 回の検索で数百行の読み取り。新しい契約は無い。H3 の点検に Vectorize と Workers AI を足した。
+7. **残るすき間：** 匿名の API なので、毎回違う問い合わせ文を大量に送られると Vectorize の問い合わせ次元と Workers AI が増える（100 万回で約 $10 程度）。いまは 1 回あたりの上限（100 文字・各 20 件）と Cache だけで、回数の制限は無い。H3・H4 の点検で増え方が見えたら、Workers の Rate Limiting binding を足す。
+8. **検索語の扱い：** 問い合わせ文はログ・計測（ksh_usage）・Issue・PR に出さない。observability は query string を伏せる設定のまま。本番での確かめには公開記事にある語だけを使う。
 ## 2026-11-29 — 記事へのコメントを足す（オーナー選択、G14）
 
 オーナーが参考 OSS の比較（Forem・Apache Answer ほか）から挙げた候補のうち「コメント」を選んだ（2026-11-29）。目的は、書き手に反応が届いて次も書きたくなることと、読み手が気軽に一言を残せること。設計は Forem・Answer・YouTube・Zenn の型を参考にし、AGPL のコードは写していない。
@@ -226,6 +238,8 @@ Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents ma
 | 2026-11-24 | 本番 MCP の接続許可（Codex CLI、2 件） | agent（オーナーのアカウントで代行） | #247 の CLI 確認 | `drafts`（オーナーの下書きの作成・編集） | 90 日（解除済み） | Codex CLI の保存先（トークンは発行に至らず） | マイページ「AIエージェントとの接続」で解除 | 取り消し済み（同日、許可後のローカルへのコールバックを Chrome が通さず未使用） |
 | 2026-11-24 | Cloudflare API token `kobe-student-hub-github-actions-for-token` | オーナー | agent が値を出さずに API token を発行・入れ替え・取り消しするため（#245 の B 案） | `API Tokens: Edit`（user・account） | 2027-11-24 | Mac mini の `~/.config/kobe-student-hub/cloudflare-api-tokens-edit.token`（0600） | Cloudflare の API Tokens で Delete | 有効 |
 | 2026-11-24 | Cloudflare API token `kobe-student-hub-release-deploy-2026-11` | agent（#245） | `release.yml` の本番 deploy | 本番 account の `Workers Scripts: Edit`・`D1: Edit`・`Account Settings: Read`、zone `junhat6.com` の `Workers Routes: Edit` だけ（旧 token から R2・KV などを外した） | 2027-11-23 | environment `production` の secret `CLOUDFLARE_API_TOKEN`（release ブランチ限定）。値は発行の応答から `gh secret set` へパイプで直接入れ、どこにも出していない | 発行用 token で `DELETE /user/tokens/{id}`。権限の足し引きは値を変えずに `PUT /user/tokens/{id}` | 有効。Actions での初回 deploy は次の定時便で確かめる |
+| 2026-11-29 | Cloudflare API token `ksh-vectorize-setup-2026-11-29` | agent（意味検索） | 本番 account に Vectorize の index `kobe-student-hub-search` を作る | 本番 account の `Vectorize Write` だけ | 1 日 | どこにも置かない（スクリプトのメモリの中だけ） | 発行用 token で `DELETE /user/tokens/{id}` | 取り消し済み（作成の直後） |
+| 2026-11-29 | Cloudflare API token `ksh-binding-probe-2026-11-29` | agent（意味検索） | release の deploy 用 token と同じ権限で、AI・Vectorize の binding 付き Worker を deploy できるかを確かめる（使い捨ての Worker `ksh-binding-probe`、確認後に削除） | 本番 account の `Workers Scripts Write`・`D1 Write`・`Account Settings Read` | 1 時間 | どこにも置かない | 同上 | 取り消し済み。deploy は通った（release 用 token に権限の追加は要らない） |
 
 ## 2026-11-23 — 好みの台帳はアプリ側に置き、抽象化は利用者のエージェントが行う。オーナーは台帳を改善と自分の記事に使う（オーナー決定、C22 を補い C23 を足す）
 

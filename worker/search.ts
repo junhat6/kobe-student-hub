@@ -1,0 +1,257 @@
+/**
+ * 記事・作品のハイブリッド検索（2026-11-29 オーナー依頼）。
+ *
+ * - キーワード：D1 の FTS5（trigram）。日本語を分かち書きせずに部分一致で引ける。3文字以上の語は
+ *   索引（MATCH）で、2文字以下の語は同じ表の上で instr() で絞る（公開分だけの小さな表なので走査で足りる）。
+ * - 意味：Workers AI の多言語埋め込み（bge-m3）で問い合わせ文を1本だけ埋め込み、Vectorize で近いものを引く。
+ *   問い合わせ文ごとの結果（id の並び）を Cache API に短く置く。時間切れ・失敗ならキーワードだけで返す。
+ * - 2つの順位は RRF で混ぜ、最後に既存の公開判定（ArticlePublicationStore / ProjectStore）で絞って
+ *   公開 DTO にする。索引が古くても、いま公開されていないものは出ない。
+ *
+ * 問い合わせ文はログ・計測・Issue に出さない（キャッシュの鍵も SHA-256 にする）。
+ */
+import { ArticlePublicationStore } from './publication';
+import { ProjectStore } from './projects';
+import { CardImageStore } from './card-images';
+import type { PublicSearchResult } from '../src/types';
+
+export const SEARCH_MODEL = '@cf/baai/bge-m3';
+export const SEARCH_DIMENSIONS = 1024;
+/** 意味検索に待つ上限。これを超えたらキーワードの結果だけを返す（p95 300ms の目標から逆算）。 */
+export const SEMANTIC_BUDGET_MS = 220;
+/**
+ * bge-m3 の cosine 類似度は関係の有無で差が小さい（2026-11-29 の較正：関係あり 0.54〜0.58、
+ * 関係なし 0.26〜0.46、無関係な問い合わせの最上位 0.34）。そこで「下限 0.45 以上」かつ
+ * 「最上位から 0.05 以内」だけを残す。件数が少なくても無関係なものを並べないため。
+ */
+export const SEMANTIC_MIN_SCORE = 0.45;
+export const SEMANTIC_WINDOW = 0.05;
+const SEMANTIC_TOP_K = 20;
+const KEYWORD_LIMIT = 40;
+const RESULT_LIMIT = 20;
+const CACHE_SECONDS = 600;
+const CACHE_ORIGIN = 'https://search-cache.invalid';
+const RRF_K = 60;
+
+export type SearchKind = 'article' | 'project';
+export interface SearchHit {
+  kind: SearchKind;
+  id: string;
+}
+export interface SearchBindings {
+  AI?: Ai;
+  SEARCH_INDEX?: VectorizeIndex;
+}
+type EmbeddingResult = { data?: unknown };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CONTROL = /[\p{Cc}\p{Cf}]/gu;
+
+/** NFKC・空白の正規化。1〜100文字だけを受け付ける（それ以外は null）。 */
+export function normalizeSearchQuery(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 400) return null;
+  const text = raw.normalize('NFKC').replace(CONTROL, ' ').replace(/\s+/gu, ' ').trim();
+  const length = Array.from(text).length;
+  return length >= 1 && length <= 100 ? text.toLocaleLowerCase('ja') : null;
+}
+
+export const vectorId = (hit: SearchHit) => (hit.kind === 'article' ? 'a:' : 'p:') + hit.id;
+export function hitFromVectorId(value: string): SearchHit | null {
+  const kind = value.startsWith('a:') ? 'article' : value.startsWith('p:') ? 'project' : null;
+  const id = value.slice(2);
+  return kind && UUID.test(id) ? { kind, id } : null;
+}
+
+/** キーワード：FTS5 の公開分の索引と、投稿者名の一致。D1 への往復は1回（batch）。 */
+export async function keywordHits(db: D1Database, query: string): Promise<SearchHit[]> {
+  const terms = [...new Set(query.split(' ').filter(Boolean))].slice(0, 5);
+  if (!terms.length) return [];
+  const long = terms.filter((term) => Array.from(term).length >= 3);
+  const short = terms.filter((term) => Array.from(term).length < 3);
+  const shortSql = short
+    .map(() => '(instr(lower(t.title),?)>0 OR instr(lower(t.body),?)>0)')
+    .join(' AND ');
+  const shortValues = short.flatMap((term) => [term, term]);
+  const text = long.length
+    ? db
+        .prepare(
+          `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE search_text MATCH ?${shortSql ? ' AND ' + shortSql : ''} ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
+        )
+        .bind(long.map((term) => '"' + term.replaceAll('"', '""') + '"').join(' '), ...shortValues)
+    : db
+        .prepare(
+          `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE ${shortSql} ORDER BY (instr(lower(t.title),?)>0) DESC,d.doc DESC LIMIT ${KEYWORD_LIMIT}`,
+        )
+        .bind(...shortValues, short[0]);
+  const author = db
+    .prepare(
+      `SELECT d.kind,d.item_id FROM search_documents d JOIN content c ON d.kind='article' AND c.id=d.item_id JOIN public_profiles p ON p.id=c.author_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0
+       UNION ALL SELECT d.kind,d.item_id FROM search_documents d JOIN project_publications r ON d.kind='project' AND r.id=d.item_id JOIN public_profiles p ON p.id=r.public_profile_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0 LIMIT 20`,
+    )
+    .bind(query, query);
+  const [matched, authored] = await db.batch<{ kind: SearchKind; item_id: string }>([text, author]);
+  const seen = new Set<string>();
+  const hits: SearchHit[] = [];
+  for (const row of [...matched.results, ...authored.results]) {
+    const hit = { kind: row.kind, id: row.item_id };
+    if ((hit.kind !== 'article' && hit.kind !== 'project') || !UUID.test(hit.id)) continue;
+    const key = vectorId(hit);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(hit);
+  }
+  return hits;
+}
+
+async function cacheKey(query: string) {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(SEARCH_MODEL + '\n' + query),
+  );
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return new Request(`${CACHE_ORIGIN}/semantic/v1/${hex}`);
+}
+function defaultCache(): Cache | null {
+  try {
+    return (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 意味検索：問い合わせ文の埋め込み1本と Vectorize の問い合わせ1回。結果の id 列を短くキャッシュする。 */
+export async function semanticHits(
+  bindings: SearchBindings,
+  query: string,
+  cache: Cache | null = defaultCache(),
+): Promise<SearchHit[] | null> {
+  if (!bindings.AI || !bindings.SEARCH_INDEX) return null;
+  const key = cache ? await cacheKey(query) : null;
+  if (cache && key) {
+    const cached = await cache.match(key).catch(() => undefined);
+    if (cached) {
+      const ids = (await cached.json().catch(() => null)) as unknown;
+      if (Array.isArray(ids))
+        return ids.flatMap((id) => (typeof id === 'string' ? (hitFromVectorId(id) ?? []) : []));
+    }
+  }
+  const result = (await bindings.AI.run(SEARCH_MODEL, {
+    text: [query],
+  } as never)) as EmbeddingResult;
+  const vector = Array.isArray(result?.data) ? (result.data[0] as unknown) : null;
+  if (
+    !Array.isArray(vector) ||
+    vector.length !== SEARCH_DIMENSIONS ||
+    !vector.every((v) => typeof v === 'number' && Number.isFinite(v))
+  )
+    return null;
+  const found = await bindings.SEARCH_INDEX.query(vector as number[], {
+    topK: SEMANTIC_TOP_K,
+    returnValues: false,
+    returnMetadata: 'none',
+  });
+  const top = found.matches.reduce(
+    (best, match) => (typeof match.score === 'number' ? Math.max(best, match.score) : best),
+    -Infinity,
+  );
+  const ids = found.matches
+    .filter(
+      (match) =>
+        typeof match.score === 'number' &&
+        match.score >= SEMANTIC_MIN_SCORE &&
+        match.score >= top - SEMANTIC_WINDOW,
+    )
+    .map((match) => match.id)
+    .filter((id) => hitFromVectorId(id) !== null);
+  if (cache && key)
+    await cache
+      .put(
+        key,
+        new Response(JSON.stringify(ids), {
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': `max-age=${CACHE_SECONDS}`,
+          },
+        }),
+      )
+      .catch(() => {});
+  return ids.map((id) => hitFromVectorId(id)!);
+}
+
+/** Reciprocal Rank Fusion。両方に出たものが上に来る。 */
+export function fuseRanks(lists: readonly (readonly SearchHit[])[]): SearchHit[] {
+  const scores = new Map<string, { hit: SearchHit; score: number; first: number }>();
+  let order = 0;
+  for (const list of lists)
+    list.forEach((hit, rank) => {
+      const key = vectorId(hit);
+      const entry = scores.get(key) ?? { hit, score: 0, first: order++ };
+      entry.score += 1 / (RRF_K + rank + 1);
+      scores.set(key, entry);
+    });
+  return [...scores.values()]
+    .sort((a, b) => b.score - a.score || a.first - b.first)
+    .map((entry) => entry.hit);
+}
+
+function withinBudget<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+export interface SearchOptions {
+  budgetMs?: number;
+  cache?: Cache | null;
+  /** 時間切れでも意味検索を最後まで走らせ、次の同じ問い合わせをキャッシュから返すため。 */
+  waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+/** 検索の本体。返すのは公開 DTO のカードだけ。 */
+export async function searchPublic(
+  db: D1Database,
+  origin: string,
+  bindings: SearchBindings,
+  query: string,
+  options: SearchOptions = {},
+  clock: () => number = Date.now,
+): Promise<PublicSearchResult> {
+  const semantic = semanticHits(
+    bindings,
+    query,
+    options.cache === undefined ? defaultCache() : options.cache,
+  );
+  options.waitUntil?.(semantic.catch(() => null));
+  const [keyword, meaning] = await Promise.all([
+    keywordHits(db, query),
+    withinBudget(semantic, options.budgetMs ?? SEMANTIC_BUDGET_MS),
+  ]);
+  const ranked = fuseRanks(meaning ? [keyword, meaning] : [keyword]);
+  const articleIds = ranked.filter((hit) => hit.kind === 'article').map((hit) => hit.id);
+  const projectIds = ranked.filter((hit) => hit.kind === 'project').map((hit) => hit.id);
+  const [articles, projects] = await Promise.all([
+    new ArticlePublicationStore(db, origin, clock).readPublishedCards(
+      articleIds.slice(0, RESULT_LIMIT),
+    ),
+    new ProjectStore(db, origin, clock).readPublishedCards(projectIds.slice(0, RESULT_LIMIT)),
+  ]);
+  if (articles.length || projects.length) {
+    const paths = await new CardImageStore(db, origin, clock).readPublicPaths(
+      articles.map((card) => card.entry.id),
+      projects.map((card) => card.project.id),
+    );
+    for (const card of articles) {
+      const image = paths.get(card.entry.id);
+      if (image) card.entry = { ...card.entry, image };
+    }
+    for (const card of projects) {
+      const image = paths.get(card.project.id);
+      if (image) card.project = { ...card.project, image };
+    }
+  }
+  return { articles, projects, semantic: meaning !== null };
+}

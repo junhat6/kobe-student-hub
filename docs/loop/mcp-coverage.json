@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-26",
+  "updated": "2026-11-29",
   "purpose": "hub の操作ごとに、公式 MCP（/api/mcp）でできるか・足してよいか・人だけかを決めた対応表（MCP 対応表）。公式 MCP 以外の経路（ブラウザ操作・画面の手作業・直接の API・リモート D1）で hub を操作した出来事は、ここの操作 ID で記録され（scripts/loop/mcp-gap.mjs）、class に従って改善の待ち行列に乗る。仕組みは LOOPS.md §7「MCP 育成の流れ」。",
   "classes": {
     "mcp": "MCP にある（tool に名前。1つの操作を複数のツールで担うときは名前の配列）。別経路で行われたら『MCP にあるのに使われなかった』＝接続・説明・ツールの使い勝手の問題として loop:garden に積む",
@@ -18,16 +18,12 @@
   "ops": [
     {
       "id": "article.list",
-      "label": "公開記事の新着・検索を読む",
+      "label": "公開記事・作品の新着と検索を読む",
       "class": "mcp",
-      "tool": "list_recent_articles",
-      "api": [
-        "GET /api/articles"
-      ],
-      "pages": [
-        "/",
-        "/search"
-      ]
+      "tool": ["list_recent_articles", "search_public"],
+      "basis": "search_public は /api/search と同じハイブリッド検索で、公開 DTO のカードだけを返す読み取り（2026-11-29）",
+      "api": ["GET /api/articles", "GET /api/search"],
+      "pages": ["/", "/search"]
     },
     {
       "id": "article.read",

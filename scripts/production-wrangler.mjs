@@ -19,6 +19,7 @@ export const DATABASE_NAME = 'kobe-student-hub-production';
 export const MEDIA_BUCKET_NAME = 'kobe-student-hub-media';
 export const ORIGIN = 'https://hub.junhat6.com';
 export const USAGE_DATASET = 'ksh_usage';
+export const SEARCH_INDEX_NAME = 'kobe-student-hub-search';
 export const DEFAULT_INPUT_PATH = join(homedir(), '.config/kobe-student-hub/production.json');
 
 // 環境変数名 ↔ 非公開ファイルのキー
@@ -109,6 +110,10 @@ export function productionConfig(inputs, root = process.cwd()) {
     ],
     // R2 の権限が無い deploy 用 token でも binding 付きで deploy できることを確かめてある（2026-11-22）。
     r2_buckets: [{ binding: 'MEDIA_BUCKET', bucket_name: MEDIA_BUCKET_NAME }],
+    // 記事・作品の意味検索（worker/search.ts）。index は bge-m3 に合わせて 1024 次元・cosine で作ってある（docs/DECISIONS.md 2026-11-29）。
+    // 入るのは公開中の記事・作品の id とベクトルだけ（本文・メタデータは置かない）。
+    ai: { binding: 'AI' },
+    vectorize: [{ binding: 'SEARCH_INDEX', index_name: SEARCH_INDEX_NAME }],
     // 使われ方の計測（docs/loop/GROWTH.md「計測」）。dataset は最初の書き込みで作られる。
     analytics_engine_datasets: [{ binding: 'USAGE', dataset: USAGE_DATASET }],
     vars: {

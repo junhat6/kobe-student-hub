@@ -1,4 +1,5 @@
 import { SessionStore } from '../auth/sessions';
+import { normalizeSearchQuery, searchPublic, type SearchBindings } from '../search';
 import { ArticlePublicationStore } from '../publication';
 import { articleForAgent } from '../../src/agent/article-format';
 import {
@@ -176,6 +177,26 @@ const TOOLS = [
     description:
       '公開されている記事の新着（最大20件）を、タイトル・概要・タグ・書いた人・URL で返す。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'search_public',
+    title: '公開記事・作品を探す',
+    description:
+      '公開されている記事と作品を、言葉と意味の両方で探す（それぞれ最大20件）。言い回しが違っても近い内容が出る。タイトル・概要・書いた人・URL を返す。読み取りだけ。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 100,
+          description: '探したいこと（例：環境構築でハマった）',
+        },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -790,7 +811,7 @@ const stageLabel = (stage: string) => (stage === 'in_progress' ? '制作中' : '
 export function createAgentHandler(
   db: D1Database,
   origin: string,
-  options: { enabled?: boolean; tasteEnabled?: boolean } = {},
+  options: { enabled?: boolean; tasteEnabled?: boolean; search?: SearchBindings } = {},
   clock: () => number = Date.now,
 ) {
   if (options.enabled !== true) return async (_request: Request): Promise<Response | null> => null;
@@ -849,6 +870,37 @@ export function createAgentHandler(
             : 'まだ公開記事がありません。',
           { articles: items },
         );
+      }
+      case 'search_public': {
+        const keys = Object.keys(a);
+        const query = normalizeSearchQuery(a.query);
+        if (keys.length !== 1 || keys[0] !== 'query' || query === null)
+          throw new InvalidParams('query に1〜100文字の探したいことを渡してください。');
+        const found = await searchPublic(db, origin, options.search ?? {}, query);
+        const articleItems = found.articles.map((c) => ({
+          id: c.entry.id,
+          title: c.entry.title,
+          summary: c.entry.summary,
+          author: c.author.name,
+          authorId: c.author.id,
+          url: origin + '/articles/' + c.entry.id,
+        }));
+        const projectItems = found.projects.map((c) => ({
+          id: c.project.id,
+          title: c.project.title,
+          descriptionPreview: c.project.descriptionPreview,
+          author: c.author.name,
+          authorId: c.author.id,
+          url: origin + '/projects/' + c.project.id,
+        }));
+        const lines = [
+          ...articleItems.map((i) => `- 記事：${i.title}（${i.author}）${i.url}`),
+          ...projectItems.map((i) => `- 作品：${i.title}（${i.author}）${i.url}`),
+        ];
+        return ok(lines.length ? lines.join('\n') : '見つかりませんでした。', {
+          articles: articleItems,
+          projects: projectItems,
+        });
       }
       case 'get_article': {
         let id = typeof a.id === 'string' ? a.id.trim() : '';

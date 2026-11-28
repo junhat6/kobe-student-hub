@@ -20,7 +20,7 @@ function date(value: unknown): boolean {
     return false;
   }
 }
-function valid(value: unknown): value is PublicProjectDiscovery {
+export function validPublicWorks(value: unknown): value is PublicProjectDiscovery {
   if (!publicKeys(value, ['cards']) || !Array.isArray(value.cards) || value.cards.length > 20)
     return false;
   const seen = new Set<string>();
@@ -65,7 +65,7 @@ export function createPublicWorksClient(
     async read(signal?: AbortSignal): Promise<PublicProjectDiscovery> {
       try {
         const value = await readAnonymousJson(publicPaths(surface).projectsApi, fetcher, signal);
-        if (!valid(value)) throw new PublicWorksClientError();
+        if (!validPublicWorks(value)) throw new PublicWorksClientError();
         return value;
       } catch {
         throw new PublicWorksClientError();

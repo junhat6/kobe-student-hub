@@ -11,6 +11,8 @@ import { createCommentHandler } from './comments-http';
 import { createModerationHandler } from './moderation-http';
 import { createPublicArticleHandler } from './public-articles-http';
 import { createPublicProjectHandler } from './public-projects-http';
+import { handleSearch } from './search-http';
+import type { SearchBindings } from './search';
 import { createPublicStudentHandler } from './public-students-http';
 import { createPrivateProjectHandler } from './projects-http';
 import { createPrivateProjectReportHandler } from './project-reports-http';
@@ -37,6 +39,9 @@ export function createOrdinaryDraftHandler(
     editorialReviews?: boolean;
     tasteSharing?: boolean;
     mediaBucket?: R2Bucket;
+    /** Workers AI と Vectorize。無ければ検索はキーワードだけで答える。 */
+    search?: SearchBindings;
+    waitUntil?: (promise: Promise<unknown>) => void;
   } = {},
   clock: () => number = Date.now,
 ) {
@@ -95,6 +100,8 @@ export function createOrdinaryDraftHandler(
   );
   return async (request: Request): Promise<Response | null> => {
     const path = new URL(request.url).pathname;
+    if (path === '/api/search')
+      return handleSearch(request, db, origin, options.search ?? {}, options.waitUntil);
     if (path === OWN_TASTE_PATH || path === SHARED_TASTE_PATH) return taste(request);
     if (
       path.startsWith('/api/private/editorial-reviews/') ||
