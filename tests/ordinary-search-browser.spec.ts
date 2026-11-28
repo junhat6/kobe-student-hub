@@ -431,7 +431,7 @@ test('a failed keyword search says so once and retries only the search', async (
   }
 });
 
-test('ordinary search says a failure of both public APIs once and retries both reads', async ({
+test('ordinary browsing says a failure of both public APIs once and retries both reads', async ({
   page,
 }, info) => {
   const counts = { articles: 0, projects: 0 };
@@ -451,7 +451,8 @@ test('ordinary search says a failure of both public APIs once and retries both r
           })
         : route.continue(),
     );
-  await page.goto('/search?' + new URLSearchParams({ q: marker(info) }));
+  // Without a keyword the page reads both public lists; a keyword search is one /api/search read.
+  await page.goto('/search');
   const alert = page.getByRole('alert');
   await expect(alert).toHaveText(/^記事・作品を読み込めませんでした。/);
   await expect(alert).toHaveCount(1);

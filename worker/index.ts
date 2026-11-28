@@ -18,7 +18,6 @@ import { publicServiceInfo, type ServiceInfoBindings } from './service-info';
 import { handleUsage, type UsageBindings } from './usage-http';
 import { indexablePage } from './indexable-pages';
 import { siteFile } from './site-files';
-import { handleSearch } from './search-http';
 import { drainSearchVectors, syncSearchVectors } from './search-index';
 import type { SearchBindings } from './search';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
@@ -104,19 +103,6 @@ app.use('/api/usage', async (c, next) => {
   if (response) return response;
   await next();
 });
-// 記事・作品の検索（worker/search.ts）。公開 DTO だけを返す匿名の GET。
-app.use('/api/search', async (c, next) => {
-  if (!(OAUTH_HTTP_RELEASE_ENABLED && ORDINARY_DRAFT_HTTP_RELEASE_ENABLED)) return next();
-  const response = await handleSearch(
-    c.req.raw,
-    c.env.DB,
-    (c.env as Env & OAuthBindings).AUTH_ORIGIN ?? '',
-    c.env as Env & SearchBindings,
-    waitUntilOf(c),
-  );
-  if (response) return response;
-  await next();
-});
 // 公開・改稿・停止・運営の判断などの書き込みの後に、意味検索の索引の印を消化する（あれば）。
 // 印は D1 の trigger が同じ文で付けるので、どの書き込み経路でも漏れない。ここは早く反映するための近道で、
 // 取りこぼしても 15 分ごとの cron が消化する。
@@ -165,6 +151,9 @@ app.use('/api/*', async (c, next) => {
       enabled: ORDINARY_DRAFT_HTTP_RELEASE_ENABLED,
       operatorIds: parseModerationOperators(c.env as Env & ModerationBindings),
       mediaBucket: mediaBucket(c.env),
+      // 記事・作品の検索（/api/search）。意味検索の binding と、時間切れ後も続ける waitUntil。
+      search: c.env as Env & SearchBindings,
+      waitUntil: waitUntilOf(c),
     })(c.req.raw);
     if (authoring) return authoring;
   }
