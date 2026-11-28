@@ -2,7 +2,7 @@
   "version": 1,
   "phase": "growth",
   "started": "2026-11-28",
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "design": "docs/loop/GROWTH.md",
   "rules": [
     "items は一度作れば済む仕組み。builder（finish）は status・evidence・production だけを変える。capability と acceptance の追加・分割・書き直し・弱体化は replan が行い、理由を DECISIONS に残す（completion.json と同じ）。",
@@ -202,6 +202,21 @@
       "status": "unverified",
       "evidence": "1：prompts/measure.md の M7・G12 の節に 4 段の数え方（入口は ksh_usage の blob6=invite・blob7 別、登録以降はその週のコホート）がある（replan run-45 が確かめた）。2・3 は 2026-11-30（月）の週次コメント待ち。",
       "production": "n/a"
+    },
+    {
+      "id": "G13",
+      "objective": "O3",
+      "capability": "本人だけの「あとで読む」ブックマーク（記事・作品のアイコンのボタンと /bookmarks の一覧）",
+      "risk": "R2",
+      "acceptance": [
+        "1. 記事と作品の詳細の上部にアイコンだけのブックマークのボタンがあり（名前は aria-label、押した状態は aria-pressed）、ログインしていない人にはログインへのリンクとして出る（tests/ordinary-bookmarks-browser.spec.ts）",
+        "2. /api/private/bookmarks は本人の一覧と状態だけを返し、件数・他人の一覧を返す口が無い。保存できるのは今公開中の記事・作品だけで、上限は 500 件（tests/bookmarks.test.ts）",
+        "3. 一覧はタイトルだけのカードで、記事と作品は絵の形（紙と立方体）で分かれ、カードの上で外せる。公開が止まったものは題名を出さずに外せる",
+        "4. 本番 release の後、本番で 1 件付けて /bookmarks に出て、外すと消える"
+      ],
+      "status": "unverified",
+      "evidence": "実装と検査（2026-11-29）。R2 の独立検証と本番 release 待ち。",
+      "production": "closed"
     }
   ],
   "health": [

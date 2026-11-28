@@ -56,6 +56,10 @@ function AccountActions({ participation }: { participation: ParticipationState }
           </Link>
         </>
       )}
+      <Link className="account-action" to="/bookmarks">
+        <Icon name="bookmark" />
+        ブックマーク
+      </Link>
       <Link className="account-action" to="/history">
         <Icon name="clock" />
         閲覧履歴

@@ -1,0 +1,119 @@
+/* 2026-11-29: owner-only bookmarks. The toggle matches the share icons beside it (44px circle). */
+.bookmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Also inside the account wrapper, whose legacy `.session-account button` rule is rectangular. */
+.bookmark-toggle,
+.session-account button.bookmark-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line, #e2e7ee);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--ink-soft, #46525f);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    transform 120ms ease;
+}
+.bookmark-toggle:hover:not(:disabled) {
+  color: var(--ink, #14202b);
+}
+.bookmark-toggle:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.session-account button.bookmark-toggle:not(:disabled):hover {
+  background: var(--surface, #fff);
+}
+.bookmark-toggle.is-saved,
+.session-account button.bookmark-toggle.is-saved {
+  color: var(--accent-strong, #0b4f96);
+  border-color: currentColor;
+}
+.bookmark-toggle.is-failed {
+  border-color: #b8243f;
+}
+.bookmark-toggle:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.bookmark-error {
+  color: #b8243f;
+  font-size: 13px;
+  font-weight: 700;
+}
+.bookmarks {
+  margin-top: 12px;
+}
+.bookmarks-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 16px;
+  color: var(--ink-muted, #636d79);
+  font-size: 14px;
+}
+.bookmarks-status {
+  color: #b8243f;
+  font-weight: 700;
+}
+.bookmark-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bookmark-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.bookmark-item > .content-card {
+  flex: 1;
+}
+.bookmark-item .content-card-body {
+  padding: 14px 16px 16px;
+}
+.bookmark-item .content-card h2 {
+  font-size: 16px;
+}
+/* Above the card's stretched link, over the picture's top-right corner. */
+.bookmark-corner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+.bookmark-corner .bookmark-error {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  white-space: nowrap;
+}
+.bookmark-gone {
+  min-height: 96px;
+  justify-content: center;
+  color: var(--ink-muted, #636d79);
+}
+.bookmark-gone h2 {
+  padding-right: 52px;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+}
+.bookmarks-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}

@@ -29,6 +29,7 @@ export default function PublicArticleCard({
   badge,
   likeCount,
   inTypedList = false,
+  titleOnly = false,
   headingLevel = 3,
 }: {
   entry: ArticleCardEntry;
@@ -42,6 +43,11 @@ export default function PublicArticleCard({
    * frame and the kind label so the title sits at the top and the type is not repeated (#236).
    */
   inTypedList?: boolean;
+  /**
+   * Bookmarks (2026-11-29): picture and title only. The picture's shape (sheet or cubes) tells an
+   * article from a work, so the kind chip goes; the kind is still read out.
+   */
+  titleOnly?: boolean;
   headingLevel?: 2 | 3;
 }) {
   const paths = publicPaths(surface);
@@ -52,7 +58,8 @@ export default function PublicArticleCard({
   // In a profile tab there is no author to show, so a footer row would hold only the date.
   // Put the date on the meta line instead of spending a separated row on it (原則1).
   const compactDate = inTypedList && !author;
-  const showMeta = !inTypedList || Boolean(badge) || likeCount !== undefined || compactDate;
+  const showMeta =
+    !titleOnly && (!inTypedList || Boolean(badge) || likeCount !== undefined || compactDate);
   return (
     <article
       className="content-card content-card-article author-lab-card"
@@ -81,6 +88,7 @@ export default function PublicArticleCard({
             {compactDate && time}
           </div>
         )}
+        {titleOnly && <span className="sr-only">記事</span>}
         <Heading>
           <SurfaceLink surface={surface} className="content-card-link" to={paths.article(entry.id)}>
             {entry.title}

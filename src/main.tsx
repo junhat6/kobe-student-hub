@@ -36,6 +36,7 @@ import {
   AccountPage,
   Community,
   HistoryPage,
+  BookmarksPage,
   OrdinaryDrafts,
   OrdinaryProjects,
 } from './shell/route-modules';
@@ -88,6 +89,7 @@ function App() {
   const projectWritePath = isProjectWriteRoute(location.pathname);
   const moderationPath = authoringUiEnabled && location.pathname === '/moderation';
   const historyPath = authoringUiEnabled && location.pathname === '/history';
+  const bookmarksPath = authoringUiEnabled && location.pathname === '/bookmarks';
   const connectPath =
     authoringUiEnabled && AGENT_MCP_RELEASE_ENABLED && location.pathname === '/connect';
   const serviceInfoPath =
@@ -99,6 +101,7 @@ function App() {
     projectWritePath ||
     moderationPath ||
     historyPath ||
+    bookmarksPath ||
     connectPath;
   const communityPath =
     authoringUiEnabled &&
@@ -175,6 +178,8 @@ function App() {
                 <ConnectPage />
               ) : historyPath ? (
                 <HistoryPage />
+              ) : bookmarksPath ? (
+                <BookmarksPage />
               ) : moderationPath ? (
                 <ModerationPage />
               ) : projectWritePath ? (

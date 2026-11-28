@@ -104,6 +104,10 @@ const inventory: Record<string, Inventory> = {
     className: 'ReadingHistoryStore',
     private: { record: ['base'], list: ['base'], remove: ['base', 'base'], setEnabled: ['base'] },
   },
+  bookmarks: {
+    className: 'BookmarkStore',
+    private: { stored: ['base'], set: ['base', 'base', 'base'], list: ['base'] },
+  },
   'own-publications': { className: 'OwnPublicationStore', private: { list: ['base'] } },
   'own-reading-activity': { className: 'OwnReadingActivityStore', private: { readOwn: ['base'] } },
   'publication-stops': {
@@ -545,10 +549,10 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 122 private SQL sites (86 base, 35 student, one explicit choice) and 23 public sites', () => {
+  it('inventory is exactly 127 private SQL sites (91 base, 35 student, one explicit choice) and 23 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(122);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(86);
+    expect(guards).toHaveLength(127);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(91);
     expect(guards.filter((guard) => guard === 'student')).toHaveLength(35);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(

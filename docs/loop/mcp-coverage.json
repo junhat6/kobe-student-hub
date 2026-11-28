@@ -155,6 +155,14 @@
       "pages": ["/history"]
     },
     {
+      "id": "bookmarks",
+      "label": "自分のブックマークを読む・付ける・外す",
+      "class": "gap",
+      "basis": "本人専用の「あとで読む」を本人のエージェントに渡すだけ。数も一覧も他人には返さない",
+      "api": ["/api/private/bookmarks"],
+      "pages": ["/bookmarks"]
+    },
+    {
       "id": "activity",
       "label": "自分への通知・反応を読む",
       "class": "gap",
