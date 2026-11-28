@@ -2,6 +2,20 @@ import { WRITING_RULES } from '../../src/agent/article-format';
 import { DAILY_AGENT_DRAFTS } from './connections';
 import { EDITORIAL_TASTE } from '../../src/agent/editorial-taste';
 
+/**
+ * Zenn と同じ書き方で、エディタのプレビュー・公開記事と同じに描かれる記法（src/shared/zenn-containers.ts）。
+ * ここを変えたら描画側も変える（tests/zenn-markdown.test.ts が両方を見る）。
+ */
+export const MARKDOWN_NOTATION = [
+  '## 使える記法（Zenn と同じ書き方。エディタのプレビュー・公開記事で同じに見える）',
+  '- 補足は「:::message」の行と「:::」の行で囲む。注意・警告は「:::message alert」。',
+  '- 折りたたみは「:::details タイトル」の行と「:::」の行で囲む。囲みを入れ子にするときは外側を「::::」にする。',
+  '- コードブロックのファイル名は「```js:src/app.js」のように、言語の後ろに「:」で書く。',
+  '- URL だけを 1 行に書くと、リンクカード（タイトル・説明・画像・ドメイン）になる。文中の URL・[文字](URL) は普通のリンクのまま。',
+  '- GitHub のリポジトリの URL は GitHub のカード、YouTube の URL はクリックしてから読み込む動画になる。',
+  '- HTML は書けない（表示されない）。',
+];
+
 /** Plain instructions only. The server never generates text; the student's own agent writes. */
 export function serverInstructions(origin: string, tasteEnabled = false) {
   return [
@@ -61,6 +75,8 @@ export function writingGuide(origin: string, personal: string[] = []) {
     '- タイトルは200文字以内。本文は Markdown（見出しは ## から）、256KB 以内。front matter は付けない。',
     '- 概要案・タグ案は summary・tags で渡せる。公開情報に入るのは、本人がアプリの「公開の準備」で押したときだけ。',
     `- 下書きの作成は1アカウントにつき1日${DAILY_AGENT_DRAFTS}件まで。`,
+    '',
+    ...MARKDOWN_NOTATION,
     '',
     '## 記事・作品を読むとき',
     '公開記事を使って説明するときは、出典の URL と書いた人を示す。記事の内容を本人の経験として書き写さない。',

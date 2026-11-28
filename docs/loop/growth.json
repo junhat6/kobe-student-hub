@@ -206,6 +206,22 @@
     {
       "id": "G13",
       "objective": "O3",
+      "capability": "記事で Zenn と同じ記法（:::message・:::message alert・:::details・```lang:ファイル名）と、URL 1 行のリンクカード（GitHub・YouTube は専用）が使え、エディタのプレビュー・公開記事・MCP の書き方ガイドで同じに見える",
+      "risk": "R2",
+      "acceptance": [
+        "1. MarkdownRenderer（プレビューと公開記事で共通）が 4 つの記法を描き、get_writing_guide に同じ記法の説明がある（tests/zenn-markdown.test.tsx）",
+        "2. URL だけの段落はリンクカードになり、外部のドメインを常に表示し、rel に nofollow noopener を持つ。文中・[文字](URL)・リスト・引用・message の中はカードにしない",
+        "3. OGP はサーバーが取得して D1（link_previews）に置く。私的・内部向けのホストと IP リテラル・このサイト自身には行かず、リダイレクトの各段を確かめ、時間切れと大きさの上限がある。取得するのは公開中の記事・作品にある URL か、ログイン中の書き手のプレビューだけ（tests/link-preview.test.ts）",
+        "4. カードの画像は読者のブラウザが外部から読まず、同じオリジンの /api/link-preview/image/ から先頭バイトを確かめた PNG・JPEG・GIF・WebP だけを sandbox の CSP つきで返す",
+        "5. 本番で、公開記事のリンクカードと記法が表示されることを確かめた"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
+    },
+    {
+      "id": "G14",
+      "objective": "O3",
       "capability": "本人だけの「あとで読む」ブックマーク（記事・作品のアイコンのボタンと /bookmarks の一覧）",
       "risk": "R2",
       "acceptance": [
