@@ -248,7 +248,7 @@
         "4. 本番 release の後、本番で 1 件付けて /bookmarks に出て、外すと消える"
       ],
       "status": "unverified",
-      "evidence": "実装と検査（2026-11-29）。R2 の独立検証と本番 release 待ち。",
+      "evidence": "1〜3：tests/ordinary-bookmarks-browser.spec.ts（desktop・mobile）と tests/bookmarks.test.ts（PR #363、main a607d74）。R2 独立検証は #371 で合格（main 0ed81f4、他人の読み書き・非公開の対象・500 件と同時保存・停止とログアウト・アカウント削除の連鎖・1 つ前の Worker との互換）。4 は本番 release 待ち。",
       "production": "closed"
     },
     {
