@@ -152,11 +152,8 @@ test('ordinary search finds article-only and project-only authors and preserves 
     await expect(page.locator('main')).not.toContainText('公開停止記事-' + key);
     await expect(page.locator('main')).not.toContainText('公開停止作品-' + key);
     await expect(page.locator('main')).not.toContainText('一時非公開記事-' + key);
-    // The search range is explained only once a public list is actually cut off at 20 cards.
-    const atLimit =
-      JSON.parse(publicArticles).cards.length === 20 ||
-      JSON.parse(publicProjects).cards.length === 20;
-    await expect(page.locator('.search-limit')).toHaveCount(atLimit ? 1 : 0);
+    // A keyword search asks the server over every public item, so the 20-card note is not shown.
+    await expect(page.locator('.search-limit')).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText('気になる言葉や投稿者名から');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -338,7 +335,7 @@ test('ordinary search finds article-only and project-only authors and preserves 
   }
 });
 
-test('ordinary search keeps available results when the other public API fails and retries only that read', async ({
+test('ordinary browsing keeps available results when the other public API fails and retries only that read', async ({
   page,
   browser,
 }, info) => {
@@ -368,11 +365,11 @@ test('ordinary search keeps available results when the other public API fails an
           })
         : route.continue(),
     );
-    await page.goto('/search?' + new URLSearchParams({ q: key }));
+    await page.goto('/search');
     await expect(page.getByRole('link', { name: '検索の記録-' + key, exact: true })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveText(/^作品を読み込めませんでした。/);
     await expect(page.getByRole('alert')).toHaveCount(1);
-    await expect(page.locator('.search-result-count')).toHaveText('記事 1件');
+    await expect(page.locator('.search-result-count')).toHaveText(/^記事 \d+件$/);
     await expect(
       page.getByRole('heading', { name: '一致する記事・作品はありません', exact: true }),
     ).toHaveCount(0);
@@ -390,9 +387,45 @@ test('ordinary search keeps available results when the other public API fails an
     await expect(page.getByRole('link', { name: '集計作品-' + key, exact: true })).toBeVisible();
     expect(counts.articles).toBe(before.articles);
     expect(counts.projects).toBe(before.projects + 1);
-    await expect(page.locator('.search-result-count')).toHaveText('記事 1件 · 作品 1件');
-    expect(new URL(page.url()).searchParams.get('q')).toBe(key);
+    await expect(page.locator('.search-result-count')).toHaveText(/^記事 \d+件 · 作品 \d+件$/);
     expect(privateRequests).toEqual([]);
+  } finally {
+    for (const context of contexts) await context.close();
+  }
+});
+
+test('a failed keyword search says so once and retries only the search', async ({
+  page,
+  browser,
+}) => {
+  const contexts: BrowserContext[] = [];
+  const key = marker(test.info());
+  try {
+    const owner = await actor(browser, contexts, '架空検索投稿者-' + key);
+    await article(owner, '再試行の記録-' + key);
+    let searches = 0;
+    let failed = true;
+    await page.route('**/api/search?*', (route) => {
+      searches++;
+      return failed
+        ? route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: '{"error":"search_unavailable"}',
+          })
+        : route.continue();
+    });
+    await page.goto('/search?' + new URLSearchParams({ q: key }));
+    await expect(page.getByRole('alert')).toHaveText(/^記事・作品を読み込めませんでした。/);
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    failed = false;
+    await page.getByRole('button', { name: 'もう一度読み込む', exact: true }).click();
+    await expect(
+      page.getByRole('link', { name: '再試行の記録-' + key, exact: true }),
+    ).toBeVisible();
+    expect(searches).toBe(2);
+    // The query travels only as the search request's own parameter, never as a private call.
+    await expect(page.locator('.search-result-count')).toHaveText('記事 1件 · 作品 0件');
   } finally {
     for (const context of contexts) await context.close();
   }

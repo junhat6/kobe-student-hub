@@ -37,6 +37,7 @@ await build({
     'agent-mcp-test': 'tests/fixtures/agent-mcp-worker.ts',
     'editorial-reviews-test': 'tests/fixtures/editorial-reviews-worker.ts',
     'taste-sharing-test': 'tests/fixtures/taste-sharing-worker.ts',
+    'search-test': 'tests/fixtures/search-worker.ts',
   },
   loader: { '.sql': 'text', '.wasm': 'copy' },
   outdir: '.worker',

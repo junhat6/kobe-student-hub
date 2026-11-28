@@ -68,6 +68,13 @@ export interface PublicDiscovery {
   cards: PublicDiscoveryCard[];
 }
 
+/** /api/search の応答：公開 DTO のカードだけ。semantic は意味検索が間に合ったか（画面では使わない）。 */
+export interface PublicSearchResult {
+  articles: PublicDiscoveryCard[];
+  projects: import('./project-types').PublicProjectDiscovery['cards'];
+  semantic: boolean;
+}
+
 // Local-only public likes prototype; never includes private identity or like timestamps.
 export interface PublicLikedArticles {
   profile: PublicArticleAuthor;

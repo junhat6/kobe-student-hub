@@ -2,7 +2,7 @@
   "version": 1,
   "phase": "growth",
   "started": "2026-11-28",
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "design": "docs/loop/GROWTH.md",
   "rules": [
     "items は一度作れば済む仕組み。builder（finish）は status・evidence・production だけを変える。capability と acceptance の追加・分割・書き直し・弱体化は replan が行い、理由を DECISIONS に残す（completion.json と同じ）。",
@@ -202,6 +202,22 @@
       "status": "unverified",
       "evidence": "1：prompts/measure.md の M7・G12 の節に 4 段の数え方（入口は ksh_usage の blob6=invite・blob7 別、登録以降はその週のコホート）がある（replan run-45 が確かめた）。2・3 は 2026-11-30（月）の週次コメント待ち。",
       "production": "n/a"
+    },
+    {
+      "id": "G13",
+      "objective": "O3",
+      "capability": "記事・作品のハイブリッド検索（キーワード＝D1 FTS5 trigram、意味＝Workers AI bge-m3 ＋ Vectorize、RRF で混ぜる。2026-11-29 オーナー依頼）",
+      "risk": "R2",
+      "acceptance": [
+        "1. GET /api/search?q= は公開 DTO のカードだけを返し、毎回の結果を既存の公開判定（記事は publicArticleSqlBounds、作品は bounded・profile）で絞る。索引に古い行があっても非公開は出ない（tests/search.test.ts）",
+        "2. 下書きの表は索引の trigger の対象に無い。公開停止・通報の非表示・運営の判断・削除で、キーワード索引の行は同じ文で消え、Vectorize のベクトルは次の書き込みか 15 分以内の cron で消える（tests/search.test.ts）",
+        "3. 意味検索が 220ms を超える・失敗する・binding が無いときも、キーワードの結果を 200 で返す（tests/search.test.ts）",
+        "4. 本番で検索の応答時間を 50 回以上測り、p50 と p95 を evidence に書いてある（目標 p95 300ms 以下。超えたら loop:growth の Issue）",
+        "5. 月の費用見込み（Workers AI のニューロン、Vectorize の保存・問い合わせ次元）が DECISIONS にあり、Workers Paid の含み分と無料枠に収まる"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
     }
   ],
   "health": [
@@ -222,7 +238,7 @@
     {
       "id": "H3",
       "objective": "O4",
-      "check": "Workers の要求数・D1 の読み取り行と書き込み行・R2 の容量の月の見込みが、契約の含み分の 50% 未満",
+      "check": "Workers の要求数・D1 の読み取り行と書き込み行・R2 の容量・Vectorize の保存と問い合わせの次元数の月の見込みが契約の含み分の 50% 未満で、Workers AI の 1 日のニューロンが無料枠（10,000）の 50% 未満",
       "severity": "P1",
       "by": "ops"
     },

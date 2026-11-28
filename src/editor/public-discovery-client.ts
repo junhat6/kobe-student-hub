@@ -8,7 +8,7 @@ export class PublicDiscoveryClientError extends Error {
     this.name = 'PublicDiscoveryClientError';
   }
 }
-function valid(value: unknown): value is PublicDiscovery {
+export function validPublicDiscovery(value: unknown): value is PublicDiscovery {
   if (!publicKeys(value, ['cards']) || !Array.isArray(value.cards) || value.cards.length > 20)
     return false;
   const ids = new Set<string>();
@@ -42,7 +42,7 @@ export function createPublicDiscoveryClient(
     async read(signal?: AbortSignal): Promise<PublicDiscovery> {
       try {
         const value = await readAnonymousJson(publicPaths(surface).articlesApi, fetcher, signal);
-        if (!valid(value)) throw new PublicDiscoveryClientError();
+        if (!validPublicDiscovery(value)) throw new PublicDiscoveryClientError();
         return value;
       } catch {
         throw new PublicDiscoveryClientError();

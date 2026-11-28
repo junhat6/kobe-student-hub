@@ -3,6 +3,7 @@ import { Button } from '@base-ui/react/button';
 import { Link, useSearchParams } from 'react-router-dom';
 import { createPublicDiscoveryClient } from '../editor/public-discovery-client';
 import { createPublicWorksClient } from '../editor/public-works-client';
+import { createPublicSearchClient } from '../editor/public-search-client';
 import PublicArticleCard from '../editor/PublicArticleCard';
 import PublicProjectCard from '../editor/PublicProjectCard';
 import Icon from '../shared/Icon';
@@ -38,6 +39,30 @@ export default function Search() {
     ? params.get('type')!
     : 'all';
   const tag = params.get('tag') ?? '';
+  // キーワードがあるときはサーバーの検索（キーワード＋意味の混合）。無いときは新しい公開分の一覧を絞る。
+  const searchClient = useMemo(() => createPublicSearchClient(fetch), []);
+  const searchText = query.trim();
+  const readSearch = useMemo(
+    () => (signal: AbortSignal) =>
+      searchText ? searchClient.search(searchText, signal) : Promise.resolve(null),
+    [searchClient, searchText],
+  );
+  const searchRead = usePublicRead('search:' + searchText, readSearch);
+  const searching = Boolean(searchText);
+  const articleState = searching
+    ? {
+        value: searchRead.value ? { cards: searchRead.value.articles } : null,
+        failed: searchRead.failed,
+        retry: searchRead.retry,
+      }
+    : articleRead;
+  const projectState = searching
+    ? {
+        value: searchRead.value ? { cards: searchRead.value.projects } : null,
+        failed: searchRead.failed,
+        retry: searchRead.retry,
+      }
+    : projectRead;
   const [input, setInput] = useState(query);
   useEffect(() => setInput(query), [query]);
   const update = (key: string, value: string) => {
@@ -48,13 +73,14 @@ export default function Search() {
     setParams(next, { flushSync: true });
   };
   const q = normalized(query.trim());
-  const articleCards = (articleRead.value?.cards ?? []).filter(
+  const articleCards = (articleState.value?.cards ?? []).filter(
     ({ entry, author }) =>
       (!tag || entry.tags.some((value) => normalized(value) === normalized(tag))) &&
-      matches(q, [entry.title, entry.summary, ...entry.tags, author.name]),
+      (searching || matches(q, [entry.title, entry.summary, ...entry.tags, author.name])),
   );
-  const projectCards = (projectRead.value?.cards ?? []).filter(({ project, author }) =>
-    matches(q, [project.title, project.descriptionPreview, author.name]),
+  const projectCards = (projectState.value?.cards ?? []).filter(
+    ({ project, author }) =>
+      searching || matches(q, [project.title, project.descriptionPreview, author.name]),
   );
   const hasCondition = Boolean(query || tag || type !== 'all');
   // Count article tags once: the chip row and the "other words" suggestions both rank by frequency.
@@ -73,23 +99,25 @@ export default function Search() {
   const showProjects = type !== 'article' && !tag;
   // A failed read is said once in its own alert, so the count line only reports what loaded.
   const status = [
-    ...(showArticles && !articleRead.failed
-      ? [articleRead.value ? `記事 ${articleCards.length}件` : '記事：読み込み中']
+    ...(showArticles && !articleState.failed
+      ? [articleState.value ? `記事 ${articleCards.length}件` : '記事：読み込み中']
       : []),
-    ...(showProjects && !projectRead.failed
-      ? [projectRead.value ? `作品 ${projectCards.length}件` : '作品：読み込み中']
+    ...(showProjects && !projectState.failed
+      ? [projectState.value ? `作品 ${projectCards.length}件` : '作品：読み込み中']
       : []),
   ];
-  const articlesFailed = showArticles && articleRead.failed;
-  const projectsFailed = showProjects && projectRead.failed;
+  const articlesFailed = showArticles && articleState.failed;
+  const projectsFailed = showProjects && projectState.failed;
   // When every shown list failed, one message and one retry cover them all.
   const allFailed = (articlesFailed || projectsFailed) && !status.length;
   // The public APIs return at most 20 cards; say so only once a list is actually cut off.
   const atLimit =
-    (showArticles && articleRead.value?.cards.length === 20) ||
-    (showProjects && projectRead.value?.cards.length === 20);
+    !searching &&
+    ((showArticles && articleRead.value?.cards.length === 20) ||
+      (showProjects && projectRead.value?.cards.length === 20));
   const complete =
-    (!showArticles || articleRead.value !== null) && (!showProjects || projectRead.value !== null);
+    (!showArticles || articleState.value !== null) &&
+    (!showProjects || projectState.value !== null);
   const empty =
     complete && (!showArticles || !articleCards.length) && (!showProjects || !projectCards.length);
 
@@ -114,7 +142,7 @@ export default function Search() {
           type="search"
           value={input}
           maxLength={200}
-          placeholder="記事、作品、投稿者名で探す"
+          placeholder="例：環境構築でハマった"
           onChange={(event) => setInput(event.target.value)}
         />
         <Button type="submit">検索</Button>
@@ -210,6 +238,7 @@ export default function Search() {
             articlesFailed && projectsFailed ? '記事・作品' : articlesFailed ? '記事' : '作品'
           }
           retry={() => {
+            if (searching) return searchRead.retry();
             if (articlesFailed) articleRead.retry();
             if (projectsFailed) projectRead.retry();
           }}
@@ -217,9 +246,9 @@ export default function Search() {
       ) : (
         <div className="search-result-groups">
           {showArticles &&
-            (articleRead.failed ? (
-              <FailedResults subject="記事" retry={articleRead.retry} />
-            ) : articleRead.value && articleCards.length > 0 ? (
+            (articleState.failed ? (
+              <FailedResults subject="記事" retry={articleState.retry} />
+            ) : articleState.value && articleCards.length > 0 ? (
               <section aria-label="記事の検索結果">
                 <h2 className={type === 'all' ? undefined : 'sr-only'}>記事</h2>
                 <div className="author-lab-cards">
@@ -235,9 +264,9 @@ export default function Search() {
               </section>
             ) : null)}
           {showProjects &&
-            (projectRead.failed ? (
-              <FailedResults subject="作品" retry={projectRead.retry} />
-            ) : projectRead.value && projectCards.length > 0 ? (
+            (projectState.failed ? (
+              <FailedResults subject="作品" retry={projectState.retry} />
+            ) : projectState.value && projectCards.length > 0 ? (
               <section aria-label="作品の検索結果" className="search-project-results">
                 <h2 className={type === 'all' ? undefined : 'sr-only'}>作品</h2>
                 <div className="author-lab-cards">

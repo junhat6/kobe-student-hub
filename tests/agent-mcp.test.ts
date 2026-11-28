@@ -582,6 +582,7 @@ describe('MCP tools as the connected student', () => {
       'list_recent_articles',
       'list_recent_projects',
       'replace_my_taste',
+      'search_public',
       'update_draft',
       'update_project_draft',
       'update_published_article',
@@ -1104,7 +1105,7 @@ describe('project journal drafts (#276): own projects only, linked when the stud
       name: string;
       annotations: { readOnlyHint: boolean };
     }[];
-    for (const name of ['list_recent_projects', 'get_project', 'get_student'])
+    for (const name of ['list_recent_projects', 'get_project', 'get_student', 'search_public'])
       expect(tools.find((t) => t.name === name)?.annotations.readOnlyHint, name).toBe(true);
 
     const recent = await tool(c.access_token, 'list_recent_projects');
@@ -1222,12 +1223,25 @@ describe('project journal drafts (#276): own projects only, linked when the stud
     for (const leaked of ['@st.kobedenshi.ac.jp', 'account-', 'subject-', '止めた自分の作品'])
       expect(leaks).not.toContain(leaked);
 
+    // search_public: public cards only; the stopped project never appears (semantic search
+    // is unbound here, so this is the keyword half of the hybrid search).
+    const found = await tool(c.access_token, 'search_public', { query: 'の作品' });
+    expect(found.isError).toBeUndefined();
+    const foundIds = (found.structuredContent!.projects as { id: string }[]).map((p) => p.id);
+    expect(foundIds).toEqual(expect.arrayContaining([mine, other]));
+    expect(foundIds).not.toContain(hidden);
+    expect(JSON.stringify(found)).not.toContain('止めた自分の作品');
+
     // Only the declared input: one bounded id, no extra keys; list takes no arguments.
     for (const [name, args] of [
       ['get_project', { id: other, include: 'drafts' }],
       ['get_student', { id: 'x'.repeat(2049) }],
       ['get_student', { id: 7 }],
       ['list_recent_projects', { limit: 100 }],
+      ['search_public', {}],
+      ['search_public', { query: '' }],
+      ['search_public', { query: 'x'.repeat(101) }],
+      ['search_public', { query: '作品', type: 'project' }],
     ] as const) {
       const bad = await rpc(c.access_token, 'tools/call', { name, arguments: args });
       expect([bad.status, bad.json.error?.code], name).toEqual([400, -32602]);

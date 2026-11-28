@@ -34,6 +34,11 @@ describe('production wrangler config', () => {
     expect(c.r2_buckets).toEqual([
       { binding: 'MEDIA_BUCKET', bucket_name: 'kobe-student-hub-media' },
     ]);
+    // Semantic search: Workers AI and the Vectorize index binding only, no keys or extra plans.
+    expect(c.ai).toEqual({ binding: 'AI' });
+    expect(c.vectorize).toEqual([
+      { binding: 'SEARCH_INDEX', index_name: 'kobe-student-hub-search' },
+    ]);
   });
 
   it('never carries secret values in vars', () => {

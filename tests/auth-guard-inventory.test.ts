@@ -76,7 +76,13 @@ const inventory: Record<string, Inventory> = {
       visibleDraftTitle: ['student'],
       getOwnReceipt: ['base'],
     },
-    public: { readPublished: 1, readPublishedSelection: 1, boundedPublications: 2 },
+    // readPublishedCards: anonymous search hydration through the same public bounds.
+    public: {
+      readPublished: 1,
+      readPublishedSelection: 1,
+      boundedPublications: 2,
+      readPublishedCards: 1,
+    },
   },
   projects: {
     className: 'ProjectStore',
@@ -98,6 +104,7 @@ const inventory: Record<string, Inventory> = {
       readPublishedPage: 2,
       readAuthorSelection: 2,
       readRecentPublished: 2,
+      readPublishedCards: 1,
     },
   },
   'reading-history': {
@@ -545,7 +552,7 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 122 private SQL sites (86 base, 35 student, one explicit choice) and 23 public sites', () => {
+  it('inventory is exactly 122 private SQL sites (86 base, 35 student, one explicit choice) and 25 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
     expect(guards).toHaveLength(122);
     expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(86);
@@ -555,6 +562,6 @@ describe('independent private SQL guard inventory', () => {
       Object.values(inventory)
         .flatMap((item) => Object.values(item.public ?? {}))
         .reduce((a, b) => a + b, 0),
-    ).toBe(23);
+    ).toBe(25);
   });
 });

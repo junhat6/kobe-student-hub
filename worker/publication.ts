@@ -554,6 +554,37 @@ export class ArticlePublicationStore {
       ? { author: value.author, entries: value.entries }
       : null;
   }
+  /**
+   * Search hydration: the given ids that are public right now, in the given order. Every id goes
+   * through the same public bounds as the recent list, so a stale search index cannot show a
+   * hidden, stopped or deleted article. One malformed row is dropped instead of failing the list.
+   */
+  async readPublishedCards(ids: readonly string[]): Promise<PublicDiscovery['cards']> {
+    const wanted = [...new Set(ids)].filter(draftId).slice(0, 20);
+    if (!wanted.length) return [];
+    const rows = await this.db
+      .prepare(
+        `SELECT ${publicColumns} FROM content c JOIN article_publications publication ON publication.content_id=c.id AND publication.public_profile_id=c.author_id JOIN public_profiles p ON p.id=c.author_id WHERE c.id IN (${wanted.map(() => '?').join(',')}) AND ${publicBounds} LIMIT 20`,
+      )
+      .bind(...wanted)
+      .all<PublicRow>();
+    const byId = new Map<string, PublicDiscovery['cards'][number]>();
+    for (const row of rows.results) {
+      const value = draftId(row.id) ? publicDto(row) : null;
+      if (!value) continue;
+      byId.set(value.entry.id, {
+        entry: articleSummary(value.entry),
+        author: {
+          id: value.author.id,
+          name: value.author.name,
+          department: value.author.department,
+          year: value.author.year,
+          initials: value.author.initials,
+        },
+      });
+    }
+    return wanted.flatMap((id) => byId.get(id) ?? []);
+  }
   /** Anonymous recent publications only. Empty is genuine absence, not a failed lookup. */
   async readRecentPublished(): Promise<PublicDiscovery | null> {
     try {

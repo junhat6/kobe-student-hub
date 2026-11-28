@@ -18,6 +18,9 @@ import { publicServiceInfo, type ServiceInfoBindings } from './service-info';
 import { handleUsage, type UsageBindings } from './usage-http';
 import { indexablePage } from './indexable-pages';
 import { siteFile } from './site-files';
+import { handleSearch } from './search-http';
+import { drainSearchVectors, syncSearchVectors } from './search-index';
+import type { SearchBindings } from './search';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
 import {
   AGENT_MCP_RELEASE_ENABLED,
@@ -29,6 +32,14 @@ const ORDINARY_DRAFT_HTTP_RELEASE_ENABLED = true;
 // Pure module/codec setup belongs to isolate startup, not the first image request.
 if (OAUTH_HTTP_RELEASE_ENABLED && ORDINARY_DRAFT_HTTP_RELEASE_ENABLED) await warmMediaCodec();
 const app = new Hono<{ Bindings: Env }>();
+function waitUntilOf(c: { executionCtx: { waitUntil(promise: Promise<unknown>): void } }) {
+  try {
+    const ctx = c.executionCtx;
+    return (promise: Promise<unknown>) => ctx.waitUntil(promise);
+  } catch {
+    return undefined;
+  }
+}
 // This outer layer runs after global secureHeaders, keeping the receiver's narrower policy.
 app.use('*', async (c, next) => {
   await next();
@@ -93,13 +104,46 @@ app.use('/api/usage', async (c, next) => {
   if (response) return response;
   await next();
 });
+// 記事・作品の検索（worker/search.ts）。公開 DTO だけを返す匿名の GET。
+app.use('/api/search', async (c, next) => {
+  if (!(OAUTH_HTTP_RELEASE_ENABLED && ORDINARY_DRAFT_HTTP_RELEASE_ENABLED)) return next();
+  const response = await handleSearch(
+    c.req.raw,
+    c.env.DB,
+    (c.env as Env & OAuthBindings).AUTH_ORIGIN ?? '',
+    c.env as Env & SearchBindings,
+    waitUntilOf(c),
+  );
+  if (response) return response;
+  await next();
+});
+// 公開・改稿・停止・運営の判断などの書き込みの後に、意味検索の索引の印を消化する（あれば）。
+// 印は D1 の trigger が同じ文で付けるので、どの書き込み経路でも漏れない。ここは早く反映するための近道で、
+// 取りこぼしても 15 分ごとの cron が消化する。
+app.use('*', async (c, next) => {
+  await next();
+  const path = new URL(c.req.url).pathname;
+  if (
+    c.req.method !== 'GET' &&
+    c.req.method !== 'HEAD' &&
+    c.res.status < 400 &&
+    (path.startsWith('/api/private/') || path === '/mcp')
+  ) {
+    const wait = waitUntilOf(c);
+    wait?.(syncSearchVectors(c.env.DB, c.env as Env & SearchBindings).catch(() => {}));
+  }
+});
 // Agent metadata lives under /.well-known, so this runs before the /api/* composition.
 app.use('*', async (c, next) => {
   if (!(OAUTH_HTTP_RELEASE_ENABLED && ORDINARY_DRAFT_HTTP_RELEASE_ENABLED)) return next();
   const response = await createAgentHandler(
     c.env.DB,
     (c.env as Env & OAuthBindings).AUTH_ORIGIN ?? '',
-    { enabled: AGENT_MCP_RELEASE_ENABLED, tasteEnabled: TASTE_LEDGER_RELEASE_ENABLED },
+    {
+      enabled: AGENT_MCP_RELEASE_ENABLED,
+      tasteEnabled: TASTE_LEDGER_RELEASE_ENABLED,
+      search: c.env as Env & SearchBindings,
+    },
   )(c.req.raw);
   if (response) return response;
   await next();
@@ -207,6 +251,9 @@ export default {
     if (!OAUTH_HTTP_RELEASE_ENABLED || !ORDINARY_DRAFT_HTTP_RELEASE_ENABLED) return;
     if (AGENT_MCP_RELEASE_ENABLED && event.cron === AUTH_MAINTENANCE_CRON)
       ctx.waitUntil(cleanupAgentConnections(env.DB).catch(() => {}));
+    // 意味検索の索引の印を消化する（既存の公開分の初回の埋め込みもここで進む）。
+    if (event.cron === AUTH_MAINTENANCE_CRON)
+      ctx.waitUntil(drainSearchVectors(env.DB, env as Env & SearchBindings).catch(() => {}));
     // The audit runs after the backfill so it counts what this run copied (#249).
     if (event.cron === AUTH_MAINTENANCE_CRON && mediaBucket(env))
       ctx.waitUntil(

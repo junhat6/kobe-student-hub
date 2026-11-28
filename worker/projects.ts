@@ -647,6 +647,44 @@ export class ProjectStore {
       ? { author: value.author, projects: value.projects }
       : null;
   }
+  /**
+   * Search hydration: the given ids that are public right now, in the given order, through the same
+   * bounds as the recent list. A malformed row is dropped instead of failing the whole result.
+   */
+  async readPublishedCards(ids: readonly string[]): Promise<PublicProjectDiscovery['cards']> {
+    const wanted = [...new Set(ids)].filter((id) => uuid(id)).slice(0, 20);
+    if (!wanted.length) return [];
+    const rows = await this.db
+      .prepare(
+        `SELECT r.*,${columns} FROM project_publications r JOIN public_profiles p ON p.id=r.public_profile_id WHERE r.id IN (${wanted.map(() => '?').join(',')}) AND r.status='published' AND ${bounded} AND ${profile} LIMIT 20`,
+      )
+      .bind(...wanted)
+      .all<Row>();
+    const byId = new Map<string, PublicProjectDiscovery['cards'][number]>();
+    for (const row of rows.results) {
+      const decoded = decodeProjectSnapshot(row);
+      if (!decoded) continue;
+      const { project: p, author: a } = decoded;
+      byId.set(p.id, {
+        project: {
+          id: p.id,
+          title: p.title,
+          descriptionPreview: projectDescriptionPreview(p.description),
+          publishedOn: p.publishedOn,
+          publishedAt: p.publishedAt,
+          stage: p.stage,
+        },
+        author: {
+          id: a.id,
+          name: a.name,
+          department: a.department,
+          year: a.year,
+          initials: a.initials,
+        },
+      });
+    }
+    return wanted.flatMap((id) => byId.get(id) ?? []);
+  }
   /** Anonymous local recent projects. A malformed selected snapshot fails the whole bounded projection. */
   async readRecentPublished(): Promise<PublicProjectDiscovery | null> {
     try {
