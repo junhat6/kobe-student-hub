@@ -161,7 +161,7 @@ function markCards(children: MdNode[], source: string): MdNode[] {
     const cards =
       parts.length % 2 === 1 &&
       links.every((link) => isLiteralAutolink(link, source)) &&
-      gaps.every((gap) => gap.type === 'text' && /^[ \t]*\n[ \t]*$/.test(gap.value ?? ''));
+      gaps.every((gap) => gap.type === 'text' && /^[ \t]*\r?\n[ \t]*$/.test(gap.value ?? ''));
     if (!cards) {
       out.push(node);
       continue;

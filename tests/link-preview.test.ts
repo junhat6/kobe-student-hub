@@ -267,6 +267,8 @@ describe('/api/link-preview', () => {
       });
       expect((await handler(ask('https://zenn.de')))?.status).toBe(204);
       expect((await handler(ask('https://zenn.dev/someone/articles/a')))?.status).toBe(204);
+      // #365: another spelling of the same public URL is not a second fetch target.
+      expect((await handler(ask('https://zenn.dev/someone/articles/%61bcdef')))?.status).toBe(204);
       expect(calls).toEqual([]);
       expect((await handler(ask('https://zenn.dev/someone/articles/abcdef')))?.status).toBe(200);
       expect(calls).toEqual(['https://zenn.dev/someone/articles/abcdef']);

@@ -380,7 +380,7 @@ function none() {
  * The places a reader may meet the URL: a currently public article or project. Unpublished drafts
  * are previewed only by a signed-in account (the writer), checked separately.
  */
-async function publiclyLinked(db: D1Database, raw: string): Promise<boolean> {
+async function publiclyLinked(db: D1Database, raw: string, target: URL): Promise<boolean> {
   const forms = new Set([raw]);
   try {
     forms.add(decodeURI(raw));
@@ -388,18 +388,25 @@ async function publiclyLinked(db: D1Database, raw: string): Promise<boolean> {
     // keep the raw form only
   }
   for (const form of [...forms]) if (/^http:\/\/www\./i.test(form)) forms.add(form.slice(7));
-  // #365: a substring match let any prefix of a public URL ("https://zenn.de") be fetched. Only a
-  // whole line equal to the URL counts, which is exactly the line a card is drawn from.
-  const onItsOwnLine = (text: string, form: string) =>
-    text.split('\n').some((line) => line.trim() === form);
+  // #365: a substring match let any prefix of a public URL ("https://zenn.de") be fetched, and a
+  // decoded match let one public URL be fetched under many spellings ("/%61bc"). Only a whole line
+  // whose normalised URL is exactly the requested one counts: the line a card is drawn from.
+  const sameUrl = (line: string) => {
+    try {
+      return new URL(/^www\./i.test(line) ? 'http://' + line : line).href === target.href;
+    } catch {
+      return false;
+    }
+  };
+  const onItsOwnLine = (text: string) => text.split(/\r?\n/).some((line) => sameUrl(line.trim()));
   for (const form of forms) {
     const rows = await db
       .prepare(
-        "SELECT body text FROM content WHERE status='published' AND is_sample=0 AND instr(body,?1)>0 UNION ALL SELECT description text FROM project_publications WHERE status='published' AND instr(description,?1)>0 LIMIT 10",
+        "SELECT body text FROM content WHERE status='published' AND is_sample=0 AND instr(body,?1)>0 UNION ALL SELECT description text FROM project_publications WHERE status='published' AND instr(description,?1)>0 LIMIT 50",
       )
       .bind(form)
       .all<{ text: string }>();
-    if (rows.results.some((row) => onItsOwnLine(row.text, form))) return true;
+    if (rows.results.some((row) => onItsOwnLine(row.text))) return true;
   }
   return false;
 }
@@ -408,7 +415,7 @@ export type LinkPreviewOptions = {
   fetcher?: Fetcher;
   clock?: () => number;
   /** Whether a cache miss may be fetched now. Defaults to: public content links it, or `signedIn`. */
-  mayFetch?: (request: Request, raw: string) => Promise<boolean>;
+  mayFetch?: (request: Request, raw: string, target: URL) => Promise<boolean>;
   /** A live session (the writer previewing a draft). See link-preview-gate.ts. */
   signedIn?: (request: Request) => Promise<boolean>;
 };
@@ -425,8 +432,8 @@ export function createLinkPreviewHandler(
   const signedIn = options.signedIn ?? (async () => false);
   const mayFetch =
     options.mayFetch ??
-    (async (request: Request, raw: string) =>
-      (await publiclyLinked(db, raw)) || (await signedIn(request)));
+    (async (request: Request, raw: string, target: URL) =>
+      (await publiclyLinked(db, raw, target)) || (await signedIn(request)));
 
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
@@ -488,7 +495,7 @@ export function createLinkPreviewHandler(
             } satisfies LinkPreview)
           : none();
       if (row && fresh) return answer(row);
-      if (!(await mayFetch(request, raw))) {
+      if (!(await mayFetch(request, raw, target))) {
         return row ? answer(row) : none();
       }
       const got = await fetchPreview(target, fetcher, origin);
