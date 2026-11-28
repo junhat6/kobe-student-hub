@@ -256,7 +256,12 @@ function CommentItem({
   const actions = state && (mine || owner || !reported);
   return (
     <div className={'comment' + (comment.parentId ? ' is-reply' : '')} id={'comment-' + comment.id}>
-      <Link to={`/students/${comment.author.id}`} className="comment-avatar-link" tabIndex={-1}>
+      <Link
+        to={`/students/${comment.author.id}`}
+        className="comment-avatar-link"
+        tabIndex={-1}
+        aria-hidden="true"
+      >
         <AuthorAvatar
           id={comment.author.id}
           initials={comment.author.initials}
