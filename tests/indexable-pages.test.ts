@@ -58,6 +58,9 @@ describe('listed public pages', () => {
       expect(response.headers.get('X-Robots-Tag'), path).toBeNull();
       expect(html, path).not.toMatch(META);
       expect(html, path).toContain('<div id="root">');
+      expect(html, path).toContain(`<meta property="og:image" content="${ORIGIN}/og.png" />`);
+      expect(html, path).toContain('<meta name="twitter:card" content="summary_large_image" />');
+      expect(html.match(/name="twitter:card"/g), path).toHaveLength(1);
       expectStaticHeaders(response);
       expect(prepare).not.toHaveBeenCalled();
     }
@@ -156,10 +159,20 @@ describe('page meta', () => {
     expect(h).toContain('<meta property="og:description" content="当たり判定の作り方" />');
     expect(h).toContain(`<meta property="og:url" content="${ORIGIN}/articles/${ID}" />`);
     expect(h).toContain('<meta property="og:type" content="article" />');
-    expect(h).toContain('<meta name="twitter:card" content="summary" />');
-    expect(h).not.toContain('og:image');
+    // 画像の無いページもサイト共通の画像（PNG）を大きいカードで出す（題だけのカードにしない）。
+    expect(h).toContain(`<meta property="og:image" content="${ORIGIN}/og.png" />`);
+    expect(h).toContain('<meta property="og:image:width" content="1200" />');
+    expect(h).toContain('<meta property="og:image:height" content="630" />');
+    expect(h).toContain('<meta name="twitter:card" content="summary_large_image" />');
     // 既定の1種類は残らず、各タグは1つだけ。サイト名・ロケール・robots などは index.html のまま。
-    for (const key of ['description', 'og:title', 'og:description', 'og:type', 'twitter:card'])
+    for (const key of [
+      'description',
+      'og:title',
+      'og:description',
+      'og:type',
+      'og:image',
+      'twitter:card',
+    ])
       expect(count(h, new RegExp(`(?:name|property)="${key}"`, 'g')), key).toBe(1);
     expect(count(h, /<title>/g)).toBe(1);
     expect(h).not.toContain('学生の知恵と、つくる日々');
@@ -183,6 +196,8 @@ describe('page meta', () => {
     );
     expect(h).toContain(`<meta property="og:image" content="${ORIGIN}/api/media/${ID}" />`);
     expect(h).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect(h).not.toContain('/og.png');
+    expect(h).not.toContain('og:image:width');
   });
   it('escapes every value and never reads them as replacement patterns', () => {
     const evil = `</title><script>alert("x")</script> & 'q' $' $& $\``;
