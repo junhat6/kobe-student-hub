@@ -6,6 +6,8 @@ PRDの「記事・作品から学生の知識・経験・活動に出会う」�
 
 視覚参考: [awesome-design-md-jp / Zenn DESIGN.md](https://github.com/kzhrknt/awesome-design-md-jp/blob/main/design-md/zenn/DESIGN.md)。2026-11-03参照、対象blob `4e8af0341d989a921132a4e688889fe19edf7f6d`。実サイトから抽出された非公式資料であり、Zenn公式の仕様・提携ではない。ロゴ、固有のブランド名称、画像は流用しない。ライセンスは下記に収録。
 
+記法の参考: [zenn-dev/zenn-editor](https://github.com/zenn-dev/zenn-editor)（MIT）の `packages/zenn-markdown-html`（`:::message`・`:::details`・コードのファイル名・URL 1 行のリンクカードの書き方）。2026-11-29参照、対象commit `2aca3e7425f3b34edd21282d7db37a0a0821fc00`。書き方を合わせただけで、コード・スタイル・画像は写していない（`src/shared/zenn-containers.ts`）。
+
 ## 色と文字
 
 | 役割 | 値 | 用途 |

@@ -16,10 +16,12 @@ export function readSeenAt(): number {
   }
 }
 
-export const hasUnseen = (items: readonly OwnModerationNotice[], seenAt: number) =>
-  items.some((item) => item.createdAt > seenAt);
+export const hasUnseen = (
+  items: readonly Pick<OwnModerationNotice, 'createdAt'>[],
+  seenAt: number,
+) => items.some((item) => item.createdAt > seenAt);
 
-export function markSeen(items: readonly OwnModerationNotice[]) {
+export function markSeen(items: readonly Pick<OwnModerationNotice, 'createdAt'>[]) {
   const newest = items.reduce((max, item) => Math.max(max, item.createdAt), 0);
   if (newest <= readSeenAt()) return;
   try {

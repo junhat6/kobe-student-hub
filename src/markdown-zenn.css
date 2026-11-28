@@ -1,0 +1,159 @@
+/* Zenn 互換の記法（:::message・:::details・コードのファイル名）とリンクカード。
+   見た目は Zenn に寄せて、色はこのサイトのトークンを使う（src/shared/zenn-containers.ts）。
+   公開記事（.prose）とエディタのプレビュー（.editor-preview）で同じに見えるよう、親で絞らない。
+   エディタの単独ビルドは theme.css を読まないので、トークンには既定値を添える。 */
+.msg {
+  display: flex;
+  gap: 12px;
+  margin: 1.5em 0;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #fff8e6;
+  color: var(--ink, #141a22);
+  line-height: 1.9;
+}
+.msg::before {
+  content: '!';
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: #d99a00;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.msg-alert {
+  background: #fdeeee;
+}
+.msg-alert::before {
+  background: #d23b3b;
+}
+.msg-content {
+  min-width: 0;
+  flex: 1;
+}
+.msg-content > :first-child,
+.details-content > :first-child {
+  margin-top: 0;
+}
+.msg-content > :last-child,
+.details-content > :last-child {
+  margin-bottom: 0;
+}
+.msg-details {
+  margin: 1.5em 0;
+  border: 1px solid var(--line, #e2e7ee);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+}
+.msg-details > summary {
+  cursor: pointer;
+  padding: 10px 16px;
+  min-height: 44px;
+  font-weight: 600;
+  border-radius: 10px;
+  background: var(--tint, #f0f3f7);
+}
+.msg-details[open] > summary {
+  border-bottom: 1px solid var(--line, #e2e7ee);
+  border-radius: 10px 10px 0 0;
+}
+.details-content {
+  padding: 14px 18px;
+}
+
+/* ```js:src/app.js のファイル名。コピーのボタンは見出しの下に下げる。 */
+.code-filename {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: 8px 8px 0 0;
+  background: #e4ebf1;
+  color: var(--ink-soft, #46525f);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.code-block.code-block-named pre {
+  margin-top: 0;
+  border-top-left-radius: 0;
+}
+.prose .code-block-named .code-tools {
+  top: 36px;
+}
+
+/* リンクカード：外部のドメインを必ず見せる（Safe Browsing の件、DECISIONS 2026-11-29）。 */
+/* 本文の a の色・下線（.detail-layout .prose a・.editor-preview a）より強くするため、class を重ねる。 */
+a.link-card.link-card.link-card {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin: 1.5em 0;
+  border: 1px solid var(--line, #e2e7ee);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  color: var(--ink, #141a22);
+  text-decoration: none;
+  overflow: hidden;
+  line-height: 1.6;
+}
+a.link-card.link-card.link-card:hover {
+  background: var(--tint, #f0f3f7);
+}
+.link-card-body {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+}
+.link-card-title {
+  font-weight: 700;
+  font-size: 15px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.link-card-description {
+  color: var(--ink-muted, #636d79);
+  font-size: 13px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.link-card-host {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft, #46525f);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.link-card-host .icon {
+  flex: none;
+}
+.link-card-image {
+  flex: none;
+  width: 30%;
+  max-width: 220px;
+  min-height: 100%;
+  aspect-ratio: 1.91 / 1;
+  object-fit: cover;
+  background: var(--tint, #f0f3f7);
+}
+@media (max-width: 520px) {
+  .link-card-image {
+    width: 34%;
+  }
+}

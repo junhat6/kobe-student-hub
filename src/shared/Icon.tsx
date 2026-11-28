@@ -8,6 +8,29 @@ const paths = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  // Comments (DECISIONS 2026-11-29): a speech bubble, a reply arrow, a paper plane, a crossed eye.
+  comment: (
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  ),
+  reply: (
+    <>
+      <path d="M9 7L4 12l5 5" />
+      <path d="M4 12h10a6 6 0 0 1 6 6v1" />
+    </>
+  ),
+  send: (
+    <>
+      <path d="M21 3L10 14" />
+      <path d="M21 3l-6.5 18-4.5-7-7-4.5z" />
+    </>
+  ),
+  eyeOff: (
+    <>
+      <path d="M3 3l18 18" />
+      <path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15.6 15.6 0 0 1-2.6 3.1M6.6 7.6C4.4 9.1 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4-.9" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </>
+  ),
   // Three dots for the 「…」 menu that holds rare actions such as reporting.
   more: (
     <>
@@ -119,6 +142,8 @@ const paths = {
   heart: (
     <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />
   ),
+  // Bookmark: the ribbon used by X, Instagram and YouTube for 「あとで見る」.
+  bookmark: <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.5-6.5 4.5v-16a1 1 0 0 1 1-1z" />,
   // Share: an arrow leaving a tray, the shape phones use for their share sheet.
   share: (
     <>

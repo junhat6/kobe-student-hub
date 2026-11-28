@@ -19,6 +19,7 @@ import Icon from '../shared/Icon';
 import { useViewer } from '../shell/viewer';
 import { PublicTime } from '../shared/PublicTime';
 import ArticleShare from './ArticleShare';
+import BookmarkButton from '../bookmarks/BookmarkButton';
 
 function Works() {
   const client = useMemo(() => createPublicWorksClient(fetch, 'ordinary'), []);
@@ -131,6 +132,11 @@ function Project({ id }: { id: string }) {
                   onNavigationRiskChange={reportRisk}
                 />
               )}
+              <BookmarkButton
+                key={`bookmark-${project.id}`}
+                kind="project"
+                contentId={project.id}
+              />
             </div>
           </div>
         </div>

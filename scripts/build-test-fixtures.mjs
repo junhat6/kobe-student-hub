@@ -34,6 +34,7 @@ await build({
     'ordinary-discovery-test': 'tests/fixtures/ordinary-discovery-worker.ts',
     'publication-discovery-test': 'tests/fixtures/publication-discovery-worker.ts',
     'likes-test': 'tests/fixtures/likes-worker.ts',
+    'comments-test': 'tests/fixtures/comments-worker.ts',
     'agent-mcp-test': 'tests/fixtures/agent-mcp-worker.ts',
     'editorial-reviews-test': 'tests/fixtures/editorial-reviews-worker.ts',
     'taste-sharing-test': 'tests/fixtures/taste-sharing-worker.ts',

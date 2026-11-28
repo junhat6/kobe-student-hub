@@ -44,6 +44,7 @@ function preloadable<P extends object>(load: () => Promise<{ default: React.Comp
 
 export const AccountPage = preloadable(() => import('../account/AccountPage'));
 export const HistoryPage = preloadable(() => import('../history/HistoryPage'));
+export const BookmarksPage = preloadable(() => import('../bookmarks/BookmarksPage'));
 export const OrdinaryDrafts = preloadable(() => import('../account/OrdinaryDrafts'));
 export const OrdinaryProjects = preloadable(() => import('../account/OrdinaryProjects'));
 export const Community = preloadable(() => import('../community/Community'));
@@ -54,6 +55,7 @@ export function preloadMenuScreens() {
   if (!accountUiEnabled) return;
   AccountPage.preload();
   HistoryPage.preload();
+  BookmarksPage.preload();
   if (!authoringUiEnabled) return;
   OrdinaryDrafts.preload();
   OrdinaryProjects.preload();

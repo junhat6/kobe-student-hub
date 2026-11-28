@@ -6,11 +6,19 @@ import { useUnsavedNavigation } from './useUnsavedNavigation';
 import '../editor/moderation.css';
 import EmailNotifications from './EmailNotifications';
 import ProfileReportCases from './ProfileReportCases';
+import CommentReportCases from './CommentReportCases';
 
 export default function ModerationPage() {
   const { search } = useLocation();
   const type = new URLSearchParams(search).get('type');
-  const kind = type === 'project' ? 'project' : type === 'profile' ? 'profile' : 'article';
+  const kind =
+    type === 'project'
+      ? 'project'
+      : type === 'profile'
+        ? 'profile'
+        : type === 'comment'
+          ? 'comment'
+          : 'article';
   const initialCaseId = new URLSearchParams(search).get('case');
   const navigationRisk = useUnsavedNavigation(
     '未送信の判断理由、または結果不明の操作があります。画面を離れると手元の入力を失います。受け付けられた判断は取り消せません。移動しますか？',
@@ -62,17 +70,25 @@ export default function ModerationPage() {
         <Link to="/moderation?type=profile" aria-current={kind === 'profile' ? 'page' : undefined}>
           プロフィールの通報
         </Link>
+        {' · '}
+        <Link to="/moderation?type=comment" aria-current={kind === 'comment' ? 'page' : undefined}>
+          コメントの通報
+        </Link>
       </nav>
       <h2>
         {kind === 'project'
           ? '作品の通報と手動判断'
           : kind === 'profile'
             ? 'プロフィールの通報'
-            : '記事の通報と判断'}
+            : kind === 'comment'
+              ? 'コメントの通報'
+              : '記事の通報と判断'}
       </h2>
       <OperatorReadBoundary decisions>
         {(fetcher, resumed) =>
-          kind === 'profile' ? (
+          kind === 'comment' ? (
+            <CommentReportCases key={kind} fetcher={fetcher} />
+          ) : kind === 'profile' ? (
             <ProfileReportCases
               key={kind}
               fetcher={fetcher}

@@ -206,6 +206,54 @@
     {
       "id": "G13",
       "objective": "O3",
+      "capability": "記事で Zenn と同じ記法（:::message・:::message alert・:::details・```lang:ファイル名）と、URL 1 行のリンクカード（GitHub・YouTube は専用）が使え、エディタのプレビュー・公開記事・MCP の書き方ガイドで同じに見える",
+      "risk": "R2",
+      "acceptance": [
+        "1. MarkdownRenderer（プレビューと公開記事で共通）が 4 つの記法を描き、get_writing_guide に同じ記法の説明がある（tests/zenn-markdown.test.tsx）",
+        "2. URL だけの段落はリンクカードになり、外部のドメインを常に表示し、rel に nofollow noopener を持つ。文中・[文字](URL)・リスト・引用・message の中はカードにしない",
+        "3. OGP はサーバーが取得して D1（link_previews）に置く。私的・内部向けのホストと IP リテラル・このサイト自身には行かず、リダイレクトの各段を確かめ、時間切れと大きさの上限がある。取得するのは公開中の記事・作品にある URL か、ログイン中の書き手のプレビューだけ（tests/link-preview.test.ts）",
+        "4. カードの画像は読者のブラウザが外部から読まず、同じオリジンの /api/link-preview/image/ から先頭バイトを確かめた PNG・JPEG・GIF・WebP だけを sandbox の CSP つきで返す",
+        "5. 本番で、公開記事のリンクカードと記法が表示されることを確かめた"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
+    },
+    {
+      "id": "G14",
+      "objective": "O5",
+      "capability": "記事へのコメント（投稿・1 段の返信・本人の削除・書き手の非表示・通報と自動非表示・運営の判断・書き手に届くベルの印）",
+      "risk": "R2",
+      "acceptance": [
+        "1. ログインして公開プロフィールがある在籍中の学生が、公開記事にコメントと 1 段の返信を書け、誰でも（未ログインでも）読める。返信への返信・非公開の記事へのコメントは API と表の両方で断る",
+        "2. 本文はプレーンテキスト 1〜1000 字で、URL は書かれた文字のままのリンク（rel に nofollow と ugc）。頻度の上限（10 分 5 件・24 時間 30 件）に当たると 409",
+        "3. 本人が消せ（返信が残るときだけ「削除されました」）、記事の書き手が非表示と戻しができ、決まった理由での通報が 3 人そろうと自動で隠れ、運営が隠す・戻すを判断できる",
+        "4. 自分の記事への他人のコメントと自分のコメントへの返信が、ヘッダーのベルに印と一覧で届き、そのコメントへ飛べる",
+        "5. 公開の DTO にアカウント ID・メールが入らない。書く操作は CSRF の証明とサーバーの在籍確認を通る（tests/comments.test.ts・auth-guard-inventory）",
+        "6. 本番に出て、本番の記事でコメント・ベルの印・削除が動く（確かめに使ったコメントは消す）"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
+    },
+    {
+      "id": "G15",
+      "objective": "O3",
+      "capability": "本人だけの「あとで読む」ブックマーク（記事・作品のアイコンのボタンと /bookmarks の一覧）",
+      "risk": "R2",
+      "acceptance": [
+        "1. 記事と作品の詳細の上部にアイコンだけのブックマークのボタンがあり（名前は aria-label、押した状態は aria-pressed）、ログインしていない人にはログインへのリンクとして出る（tests/ordinary-bookmarks-browser.spec.ts）",
+        "2. /api/private/bookmarks は本人の一覧と状態だけを返し、件数・他人の一覧を返す口が無い。保存できるのは今公開中の記事・作品だけで、上限は 500 件（tests/bookmarks.test.ts）",
+        "3. 一覧はタイトルだけのカードで、記事と作品は絵の形（紙と立方体）で分かれ、カードの上で外せる。公開が止まったものは題名を出さずに外せる",
+        "4. 本番 release の後、本番で 1 件付けて /bookmarks に出て、外すと消える"
+      ],
+      "status": "unverified",
+      "evidence": "実装と検査（2026-11-29）。R2 の独立検証と本番 release 待ち。",
+      "production": "closed"
+    },
+    {
+      "id": "G16",
+      "objective": "O3",
       "capability": "記事・作品のハイブリッド検索（キーワード＝D1 FTS5 trigram、意味＝Workers AI bge-m3 ＋ Vectorize、RRF で混ぜる。2026-11-29 オーナー依頼）",
       "risk": "R2",
       "acceptance": [
