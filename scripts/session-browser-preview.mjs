@@ -271,6 +271,7 @@ for (const f of [
   '0052_profile_links.sql',
   '0053_card_images.sql',
   '0054_media_audit_retained.sql',
+  '0055_comments.sql',
 ]) {
   const sql = readFileSync('migrations/' + f, 'utf8');
   const parts = sql.includes('-- @statement')
