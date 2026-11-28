@@ -2,7 +2,7 @@
   "version": 1,
   "phase": "growth",
   "started": "2026-11-28",
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "design": "docs/loop/GROWTH.md",
   "rules": [
     "items は一度作れば済む仕組み。builder（finish）は status・evidence・production だけを変える。capability と acceptance の追加・分割・書き直し・弱体化は replan が行い、理由を DECISIONS に残す（completion.json と同じ）。",
@@ -205,6 +205,22 @@
     },
     {
       "id": "G13",
+      "objective": "O3",
+      "capability": "記事で Zenn と同じ記法（:::message・:::message alert・:::details・```lang:ファイル名）と、URL 1 行のリンクカード（GitHub・YouTube は専用）が使え、エディタのプレビュー・公開記事・MCP の書き方ガイドで同じに見える",
+      "risk": "R2",
+      "acceptance": [
+        "1. MarkdownRenderer（プレビューと公開記事で共通）が 4 つの記法を描き、get_writing_guide に同じ記法の説明がある（tests/zenn-markdown.test.tsx）",
+        "2. URL だけの段落はリンクカードになり、外部のドメインを常に表示し、rel に nofollow noopener を持つ。文中・[文字](URL)・リスト・引用・message の中はカードにしない",
+        "3. OGP はサーバーが取得して D1（link_previews）に置く。私的・内部向けのホストと IP リテラル・このサイト自身には行かず、リダイレクトの各段を確かめ、時間切れと大きさの上限がある。取得するのは公開中の記事・作品にある URL か、ログイン中の書き手のプレビューだけ（tests/link-preview.test.ts）",
+        "4. カードの画像は読者のブラウザが外部から読まず、同じオリジンの /api/link-preview/image/ から先頭バイトを確かめた PNG・JPEG・GIF・WebP だけを sandbox の CSP つきで返す",
+        "5. 本番で、公開記事のリンクカードと記法が表示されることを確かめた"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
+    },
+    {
+      "id": "G14",
       "objective": "O5",
       "capability": "記事へのコメント（投稿・1 段の返信・本人の削除・書き手の非表示・通報と自動非表示・運営の判断・書き手に届くベルの印）",
       "risk": "R2",
