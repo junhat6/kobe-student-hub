@@ -174,6 +174,7 @@ mf = new Miniflare(
                   '/login',
                   '/account',
                   '/history',
+                  '/bookmarks',
                   '/drafts',
                   '/works',
                   '/works/new',
@@ -271,6 +272,7 @@ for (const f of [
   '0052_profile_links.sql',
   '0053_card_images.sql',
   '0054_media_audit_retained.sql',
+  '0055_private_bookmarks.sql',
   '0059_comments.sql',
 ]) {
   const sql = readFileSync('migrations/' + f, 'utf8');

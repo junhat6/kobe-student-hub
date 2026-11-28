@@ -23,7 +23,8 @@ const visible = `
  SELECT 'project',r.id,r.title,0 FROM requested q JOIN project_publications r ON r.id=q.content_id AND q.kind='project'
  JOIN public_profiles p ON p.id=r.public_profile_id AND p.is_sample=0
  WHERE ${publicProjectSqlBounds} AND ${titleBounds('r')}`;
-const targetCTE = `visible_targets AS MATERIALIZED(${visible})`;
+/** Also used by bookmarks: only currently public canonical references resolve to a title. */
+export const targetCTE = `visible_targets AS MATERIALIZED(${visible})`;
 export class ReadingHistoryStore {
   private readonly sessions: SessionStore;
   constructor(

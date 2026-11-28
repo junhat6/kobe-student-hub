@@ -37,7 +37,7 @@ export default function ServiceInfo() {
             <span>
               <strong>一般に公開しないもの：</strong>
               学校メール、入学・卒業予定年度、下書き、未公開の画像
-              {authoringUiEnabled ? '、閲覧履歴' : ''}
+              {authoringUiEnabled ? '、閲覧履歴、ブックマーク' : ''}
               。運営は改善や安全の確保のために確認・分析することがあります（外部のAIサービスによる処理を含む）。
             </span>
           </li>
@@ -123,6 +123,8 @@ export default function ServiceInfo() {
             <>
               ログイン中に読んだ記事・作品は、本人だけが見られる<Link to="/history">閲覧履歴</Link>
               に残ります。保存するのは参照先と最後に読んだ日時だけです。記録を停止でき、1件ずつ・すべての削除ができます。自動削除は行いません。上限500件に達すると新しい対象を記録しません。公開停止された内容の題名や画像は履歴に表示しません。
+              <Link to="/bookmarks">ブックマーク</Link>
+              も本人だけが見られ、件数は誰にも表示しません。保存するのは参照先と付けた日時だけで、いつでも外せます（上限500件）。
             </>
           ) : (
             'アプリ内の閲覧履歴は記録していません。'
@@ -180,7 +182,7 @@ export default function ServiceInfo() {
         <p>
           この免責事項と利用ルールは、必要に応じて変更することがあります。変更後の内容は、このページに掲載した時点から適用します。
         </p>
-        <p className="service-info-updated">最終更新：2026年11月28日</p>
+        <p className="service-info-updated">最終更新：2026年11月29日</p>
       </section>
       <section aria-labelledby="operator">
         <h2 id="operator" tabIndex={-1}>

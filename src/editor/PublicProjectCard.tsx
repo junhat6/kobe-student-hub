@@ -21,15 +21,20 @@ export default function PublicProjectCard({
   surface = 'lab',
   inTypedList = false,
   showKind = !inTypedList,
+  titleOnly = false,
   headingLevel = 2,
 }: {
-  project: ProjectDiscoverySummary & Partial<Pick<PublicProjectSummary, 'stage'>>;
+  project:
+    | (ProjectDiscoverySummary & Partial<Pick<PublicProjectSummary, 'stage'>>)
+    | (Pick<ProjectDiscoverySummary, 'id' | 'title'> & { stage?: undefined; image?: undefined });
   author?: PublicArticleAuthor;
   surface?: PublicSurface;
   /** The surrounding tab already says these are works: no frame, no kind label (#236). */
   inTypedList?: boolean;
   /** The works list keeps the picture but drops the 「作品」 chip: every card there is a work. */
   showKind?: boolean;
+  /** Bookmarks (2026-11-29): picture and title only; the cubes in the picture say 「作品」. */
+  titleOnly?: boolean;
   headingLevel?: 2 | 3;
 }) {
   const paths = publicPaths(surface);
@@ -37,8 +42,11 @@ export default function PublicProjectCard({
   // In a profile tab there is no author, so the date moves to the meta line and the footer goes.
   const compactDate = inTypedList && !author;
   // Time only, like the article card: 「たった今 公開」 repeated what every public card already is.
-  const published = <PublicTime day={project.publishedOn} at={project.publishedAt} />;
-  const showMeta = showKind || compactDate || project.stage === 'in_progress';
+  const published =
+    'publishedOn' in project ? (
+      <PublicTime day={project.publishedOn} at={project.publishedAt} />
+    ) : null;
+  const showMeta = !titleOnly && (showKind || compactDate || project.stage === 'in_progress');
   return (
     <article
       className="content-card content-card-project"
@@ -57,6 +65,7 @@ export default function PublicProjectCard({
             {compactDate && published}
           </div>
         )}
+        {titleOnly && <span className="sr-only">作品</span>}
         <Heading>
           <SurfaceLink
             surface={surface}
@@ -66,7 +75,7 @@ export default function PublicProjectCard({
             {project.title}
           </SurfaceLink>
         </Heading>
-        {!compactDate && (
+        {!compactDate && !titleOnly && (
           <div className="content-card-foot">
             {author ? (
               <SurfaceLink

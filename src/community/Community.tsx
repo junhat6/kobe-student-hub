@@ -17,6 +17,7 @@ import StudentProfile from './StudentProfile';
 import PublicArticleCard from '../editor/PublicArticleCard';
 import ArticleLikeButton from './ArticleLikeButton';
 import ArticleShare from './ArticleShare';
+import BookmarkButton from '../bookmarks/BookmarkButton';
 import Comments from './Comments';
 import OrdinaryArticleReport from './OrdinaryArticleReport';
 import ArticleHandoff from '../agent/ArticleHandoff';
@@ -117,12 +118,16 @@ function StudentArticle({ id }: { id: string }) {
                 <small>{[author.department, author.year].filter(Boolean).join(' · ')}</small>
               </span>
             </Link>
-            <ArticleDates
-              updatedAt={entry.updatedAt}
-              publishedAt={entry.publishedAt}
-              publication={value.publication}
-              minutes={entry.minutes}
-            />
+            {/* 「あとで読む」は読む前に押すので、本文の前（日付の横）に置く（daily.dev・note の型）。 */}
+            <div className="detail-author-end">
+              <ArticleDates
+                updatedAt={entry.updatedAt}
+                publishedAt={entry.publishedAt}
+                publication={value.publication}
+                minutes={entry.minutes}
+              />
+              <BookmarkButton key={`bookmark-${entry.id}`} kind="article" contentId={entry.id} />
+            </div>
           </div>
           <div className="tags">
             {entry.tags.map((tag) => (

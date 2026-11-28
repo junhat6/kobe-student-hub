@@ -235,6 +235,21 @@
       "status": "unverified",
       "evidence": "",
       "production": "pending"
+    },
+    {
+      "id": "G15",
+      "objective": "O3",
+      "capability": "本人だけの「あとで読む」ブックマーク（記事・作品のアイコンのボタンと /bookmarks の一覧）",
+      "risk": "R2",
+      "acceptance": [
+        "1. 記事と作品の詳細の上部にアイコンだけのブックマークのボタンがあり（名前は aria-label、押した状態は aria-pressed）、ログインしていない人にはログインへのリンクとして出る（tests/ordinary-bookmarks-browser.spec.ts）",
+        "2. /api/private/bookmarks は本人の一覧と状態だけを返し、件数・他人の一覧を返す口が無い。保存できるのは今公開中の記事・作品だけで、上限は 500 件（tests/bookmarks.test.ts）",
+        "3. 一覧はタイトルだけのカードで、記事と作品は絵の形（紙と立方体）で分かれ、カードの上で外せる。公開が止まったものは題名を出さずに外せる",
+        "4. 本番 release の後、本番で 1 件付けて /bookmarks に出て、外すと消える"
+      ],
+      "status": "unverified",
+      "evidence": "実装と検査（2026-11-29）。R2 の独立検証と本番 release 待ち。",
+      "production": "closed"
     }
   ],
   "health": [
