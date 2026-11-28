@@ -119,6 +119,14 @@ const paths = {
   heart: (
     <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />
   ),
+  // Share: an arrow leaving a tray, the shape phones use for their share sheet.
+  share: (
+    <>
+      <path d="M12 3v12" />
+      <path d="M8 7l4-4 4 4" />
+      <path d="M5 11v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
+    </>
+  ),
   // The X (formerly Twitter) mark drawn as strokes: a slanted bar and the crossing stroke.
   xMark: (
     <>

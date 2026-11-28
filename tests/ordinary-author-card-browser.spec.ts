@@ -160,6 +160,13 @@ test('the author card leaves out a kind with nothing public', async ({ browser, 
     await counts.scrollIntoViewIfNeeded();
     // No 「記事 0」: only the works the reader can open are counted.
     await expect(counts).toHaveText('公開中の作品 1');
+    // #353: a work page shares like an article, with the work's own address.
+    const share = page.getByRole('group', { name: 'この作品を共有' });
+    const x = new URL(
+      (await share.getByRole('link', { name: 'Xで共有（新しいタブ）' }).getAttribute('href'))!,
+    );
+    expect(new URL(x.searchParams.get('url')!).pathname).toBe('/projects/' + work.projectId);
+    await expect(share.getByRole('button', { name: '作品のリンクをコピー' })).toBeVisible();
   } finally {
     for (const context of contexts) await context.close();
   }
