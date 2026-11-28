@@ -8,6 +8,9 @@ import './editor/media.css';
 import ExternalEmbed from './ExternalEmbed';
 import { parseEmbed } from './shared/embed';
 import remarkCjkAutolink from './shared/remark-cjk-autolink';
+import remarkZennContainers, { prepareZennContainers } from './shared/zenn-containers';
+import LinkCard from './LinkCard';
+import './markdown-zenn.css';
 export default function MarkdownRenderer({
   body,
   privateMedia,
@@ -17,7 +20,7 @@ export default function MarkdownRenderer({
 }) {
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkCjkAutolink]}
+      remarkPlugins={[remarkGfm, remarkCjkAutolink, remarkZennContainers]}
       rehypePlugins={[rehypeHighlight]}
       skipHtml
       components={{
@@ -28,9 +31,24 @@ export default function MarkdownRenderer({
             child?.type === 'element' && child.tagName === 'a'
               ? parseEmbed(child.properties.href)
               : null;
-          return embed ? <ExternalEmbed embed={embed} /> : <p>{children}</p>;
+          if (embed) return <ExternalEmbed embed={embed} />;
+          // A bare URL alone on its line (zenn-containers marks it) becomes a link card.
+          if (
+            node?.properties.dataLinkCard === 'true' &&
+            child?.type === 'element' &&
+            typeof child.properties.href === 'string'
+          )
+            return <LinkCard url={child.properties.href} />;
+          return <p>{children}</p>;
         },
-        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+        pre: ({ node, children }) => {
+          const code = node?.children[0];
+          const filename =
+            code?.type === 'element' && typeof code.properties.dataFilename === 'string'
+              ? code.properties.dataFilename
+              : undefined;
+          return <CodeBlock filename={filename}>{children}</CodeBlock>;
+        },
         a: ({ href, children }) => (
           <a href={href && /^https?:\/\//.test(href) ? href : undefined} rel="noopener noreferrer">
             {children}
@@ -56,7 +74,7 @@ export default function MarkdownRenderer({
         },
       }}
     >
-      {body}
+      {prepareZennContainers(body)}
     </ReactMarkdown>
   );
 }

@@ -18,6 +18,8 @@ import { publicServiceInfo, type ServiceInfoBindings } from './service-info';
 import { handleUsage, type UsageBindings } from './usage-http';
 import { indexablePage } from './indexable-pages';
 import { siteFile } from './site-files';
+import { createLinkPreviewHandler, pruneLinkPreviews } from './link-preview';
+import { signedInGate } from './link-preview-gate';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
 import {
   AGENT_MCP_RELEASE_ENABLED,
@@ -207,6 +209,8 @@ export default {
     if (!OAUTH_HTTP_RELEASE_ENABLED || !ORDINARY_DRAFT_HTTP_RELEASE_ENABLED) return;
     if (AGENT_MCP_RELEASE_ENABLED && event.cron === AUTH_MAINTENANCE_CRON)
       ctx.waitUntil(cleanupAgentConnections(env.DB).catch(() => {}));
+    if (event.cron === AUTH_MAINTENANCE_CRON)
+      ctx.waitUntil(pruneLinkPreviews(env.DB).catch(() => {}));
     // The audit runs after the backfill so it counts what this run copied (#249).
     if (event.cron === AUTH_MAINTENANCE_CRON && mediaBucket(env))
       ctx.waitUntil(
@@ -229,6 +233,12 @@ export default {
       // G05: robots.txt and sitemap.xml name the canonical origin, so the worker writes them.
       const file = await siteFile(request, env as Env & OAuthBindings);
       if (file) return file;
+      // Link cards (DECISIONS 2026-11-29): own security headers, image copies served same-origin.
+      const origin = (env as Env & OAuthBindings).AUTH_ORIGIN ?? '';
+      const preview = await createLinkPreviewHandler(env.DB, origin, {
+        signedIn: signedInGate(env.DB, origin),
+      })(request);
+      if (preview) return preview;
       return await app.fetch(request, env, ctx);
     } catch {
       return new Response(

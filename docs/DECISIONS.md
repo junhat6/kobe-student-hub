@@ -2,6 +2,19 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-11-29 — Zenn 式の記法とリンクカード（オーナー決定）
+
+オーナーの決定：記事に Zenn と同じ書き方の `:::message`・`:::message alert`・`:::details タイトル`・コードのファイル名（```` ```js:src/app.js ````）を足し、URL だけの段落をリンクカードにする（GitHub のリポジトリは専用のカード、YouTube は既存のクリックしてから読み込む埋め込み）。台帳は growth.json の G13。
+
+1. **描画は 1 か所。** エディタのプレビューと公開記事は同じ `MarkdownRenderer` を使い、MCP の `get_writing_guide` は同じ記法を `MARKDOWN_NOTATION` で説明する（テストが両方を見る）。書き方は Zenn（zenn-dev/zenn-editor、MIT）に合わせたが、コードは写していない。Zenn は markdown-it-container、このサイトは remark なので、開始行・終了行の前後に空行を足してから木の上で包み直す（脚注・参照リンクは文書全体で解決される）。閉じ忘れは Zenn と同じく文末まで。message の中・リスト・引用の中はカードにしない（Zenn と同じ）。HTML は従来どおり書けない。
+2. **OGP はサーバーで取り、D1 の `link_previews` に置く（migration 0057、追加だけ）。** KV は本番に新しい名前空間と設定が要るので、既存の D1 にした。成功は 7 日、失敗は 1 日で取り直し、30 日更新の無い行は cron が消す。身元・セッションとは結び付けない。
+3. **SSRF を防ぐ。** http(s) の既定ポートの名前つきホストだけに行く。IP リテラル（10 進・16 進などの書き方も URL の正規化で点つきに直して弾く）・localhost・`.local` `.internal` `.home.arpa` などの内部向けの名前・このサイト自身・認証情報つきの URL には行かない。リダイレクトは手で追い、各段で同じ検査をする（3 段まで）。ページ 5 秒・画像 4 秒で打ち切り、HTML は 512KB（`</head>` で止める）、画像は 1MB まで。Workers の外向き通信は公開インターネットに出るので、名前の検査と IP リテラルの拒否を手元で持つ層とした。
+4. **だれの頼みで取りに行くか。** キャッシュに無い URL を取りに行くのは、その URL が公開中の記事・作品の本文にあるとき、またはログイン中の書き手（下書きのプレビュー）のときだけ。匿名の人が任意の URL を取らせる道（このサーバーを踏み台にする道）を作らない。無いときは 204 で、カードは URL とドメインだけで出る。
+5. **画像は外から直に読まない。** サーバーが受け取り、先頭バイトで PNG・JPEG・GIF・WebP と確かめたものだけを D1 に置き、同じオリジンの `/api/link-preview/image/<鍵>` から `nosniff`・`default-src 'none'; sandbox` の CSP・同じオリジンの CORP つきで返す。SVG は扱わない。CSP の img-src を外部へ広げずに済む。
+6. **外部のドメインを必ず見せる（Safe Browsing の件）。** カードは取得の前から URL のホスト（国際化ドメインは punycode）を出し、`rel="nofollow noopener noreferrer"` を付ける。取ってきたタイトル・説明は相手のサイトのデータとして文字だけで出し、制御文字・双方向の上書き文字を落とす。ログに出さない。
+
+採らなかった案：(a) ブラウザが外部の OGP 画像を直に読む — 読者の IP が外部に渡り、CSP を広げることになる。(b) 匿名でも任意の URL を取りに行く — 踏み台になる。(c) remark-directive を使う — `:::message alert` の書き方が Zenn と合わない。
+
 ## 2026-11-28 — 次の 2 週間は「書き手を増やす」を集客の一番に置く（オーナー決定）
 
 オーナーの決定：2026-11-28 から 2026-12-12 までの 2 週間、集客の一番を「書き手を増やす」に置く。最初に声をかけるのは神戸電子の Web 系サークル 1 つ（名前はこの公開リポジトリに書かず、`~/ksh-private/` にだけ置く）。この時点で本番の公開記事は 18 本で、どれも直近 7 日の初期投入。書き手は 5 人未満。
