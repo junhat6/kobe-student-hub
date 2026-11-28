@@ -65,7 +65,8 @@ CREATE TRIGGER IF NOT EXISTS comment_reports_valid_insert BEFORE INSERT ON comme
 END;
 -- @statement
 -- 3 人から通報されたら、運営が見るまで自動で隠す（記事の通報と同じ件数）。数えるのは、最後に状態が変わった後の通報だけ
--- （運営が戻したコメントは、新しい通報が 3 件そろうまで隠れない）。
+-- （運営が戻したコメントは、新しい通報が 3 件そろうまで隠れない）。updated_at_ms を進めるのは通報による非表示と運営の判断
+-- （と本人の削除）だけで、記事の書き手の非表示・戻しでは進めない（#367 の指摘1）。
 CREATE TRIGGER IF NOT EXISTS comment_reports_hide AFTER INSERT ON comment_reports BEGIN
  UPDATE comments SET status='hidden_by_reports',updated_at_ms=NEW.created_at_ms
   WHERE id=NEW.comment_id AND status='visible'

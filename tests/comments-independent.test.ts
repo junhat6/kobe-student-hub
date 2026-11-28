@@ -327,22 +327,19 @@ describe('reports and moderation', () => {
 
   // 指摘：書き手が「隠す→戻す」をすると updated_at_ms が進み、それより前の通報が数えられなくなる。
   // 同じ人はもう一度通報できない（UNIQUE）ので、書き手は 2 件ごとに数をゼロに戻し続けられる。
-  it.fails(
-    'three distinct reporters hide a comment even if the author hid and restored it between reports',
-    async () => {
-      const a = await article(0, '検証 通報の数え直し');
-      nextDay();
-      const id = await posted(2, a, '書き手がかばうコメント');
-      for (const n of [3, 4]) expect((await report(n, id)).status).toBe(200);
-      clock += 1;
-      expect((await hide(0, id, true)).status).toBe(200);
-      clock += 1;
-      expect((await hide(0, id, false)).status).toBe(200);
-      clock += 1;
-      expect((await report(5, id)).status).toBe(200);
-      expect(await status(id)).toBe('hidden_by_reports');
-    },
-  );
+  it('three distinct reporters hide a comment even if the author hid and restored it between reports', async () => {
+    const a = await article(0, '検証 通報の数え直し');
+    nextDay();
+    const id = await posted(2, a, '書き手がかばうコメント');
+    for (const n of [3, 4]) expect((await report(n, id)).status).toBe(200);
+    clock += 1;
+    expect((await hide(0, id, true)).status).toBe(200);
+    clock += 1;
+    expect((await hide(0, id, false)).status).toBe(200);
+    clock += 1;
+    expect((await report(5, id)).status).toBe(200);
+    expect(await status(id)).toBe('hidden_by_reports');
+  });
 });
 
 describe('rate limits', () => {
@@ -374,7 +371,7 @@ describe('rate limits', () => {
     expect((await post(7, a, '翌日')).status).toBe(201);
   });
 
-  it('one article takes at most 500 comments, counting deleted ones', async () => {
+  it('one article takes at most COMMENT_TARGET_LIMIT comments, counting deleted ones', async () => {
     const a = await article(0, '検証 記事の上限');
     nextDay();
     const d = await db();
@@ -396,9 +393,9 @@ describe('rate limits', () => {
       .prepare("UPDATE comments SET status='deleted',body='' WHERE target_id=? AND created_at_ms<?")
       .bind(a, old + 100)
       .run();
-    await posted(2, a, '500件目');
+    await posted(2, a, '上限の件目');
     clock += 1;
-    expect((await post(3, a, '501件目')).status).toBe(404);
+    expect((await post(3, a, '上限を超える件')).status).toBe(404);
     // The public list stops at 200 rows, oldest first (newest comments are not shown).
     expect((await ids(a)).length).toBeLessThanOrEqual(200);
   });
@@ -468,10 +465,11 @@ describe('public DTO and body text', () => {
   });
 
   // 観察：双方向「マーク」（LRM/RLM/ALM）とゼロ幅文字は通る。上書き（202A-202E・2066-2069）は断る。
-  it('records which invisible marks are accepted', () => {
-    expect(commentBody('a‏b')).toBe('a‏b');
-    expect(commentBody('a؜b')).toBe('a؜b');
-    expect(commentBody('a​b')).toBe('a​b');
+  it('refuses bidi marks and keeps zero-width space and joiner (#367 指摘3)', () => {
+    expect(commentBody('a\u200fb')).toBeNull();
+    expect(commentBody('a\u200eb')).toBeNull();
+    expect(commentBody('a\u061cb')).toBeNull();
+    expect(commentBody('a\u200bb')).toBe('a\u200bb');
   });
 });
 

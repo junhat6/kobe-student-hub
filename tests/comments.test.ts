@@ -120,7 +120,12 @@ describe('comment body', () => {
     expect(commentBody('あ'.repeat(1000))).toBe('あ'.repeat(1000));
     expect(commentBody('あ'.repeat(1001))).toBeNull();
     expect(commentBody('a\u0000b')).toBeNull();
-    expect(commentBody('a‮b')).toBeNull();
+    expect(commentBody('a\u202eb')).toBeNull();
+    // Bidi marks too (#367): they reorder neighbouring text without being visible.
+    for (const mark of ['\u200e', '\u200f', '\u061c'])
+      expect(commentBody('a' + mark + 'b')).toBeNull();
+    // A zero-width joiner stays: emoji sequences need it.
+    expect(commentBody('👩\u200d💻')).toBe('👩\u200d💻');
     expect(commentBody('a\ud800b')).toBeNull();
     expect(commentBody(1)).toBeNull();
   });

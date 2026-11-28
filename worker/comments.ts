@@ -29,10 +29,10 @@ const uuid = (v: unknown): v is string =>
 const slug = (v: unknown): v is string =>
   typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(v);
 
-/** 頻度の上限：10 分に 5 件、24 時間に 30 件（1アカウント、全対象の合計）。1つの対象には 500 件まで。 */
+/** 頻度の上限：10 分に 5 件、24 時間に 30 件（1アカウント、全対象の合計）。1つの対象には 200 件まで（一覧の上限と同じ。#367 の指摘2）。 */
 export const COMMENT_BURST = { count: 5, windowMs: 10 * 60 * 1000 } as const;
 export const COMMENT_DAILY = { count: 30, windowMs: 24 * 60 * 60 * 1000 } as const;
-export const COMMENT_TARGET_LIMIT = 500;
+export const COMMENT_TARGET_LIMIT = 200;
 /** 公開の一覧で返す上限（返信を含む）。 */
 const LIST_LIMIT = 200;
 const NOTICE_LIMIT = 20;
@@ -83,7 +83,9 @@ export function commentBody(value: unknown): string | null {
     !body ||
     Array.from(body).length > COMMENT_MAX_CHARS ||
     // eslint-disable-next-line no-control-regex
-    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(body) ||
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(
+      body,
+    ) ||
     new TextDecoder().decode(new TextEncoder().encode(body)) !== body ||
     new TextEncoder().encode(body).length > COMMENT_MAX_CHARS * 4
   )
@@ -383,7 +385,11 @@ export class CommentStore {
     }
   }
 
-  /** 対象の書き手が、表示中のコメントを隠す・隠したものを戻す。通報や運営で隠れたものには触れない。 */
+  /**
+   * 対象の書き手が、表示中のコメントを隠す・隠したものを戻す。通報や運営で隠れたものには触れない。
+   * updated_at_ms（通報を数え直す起点）は進めない：書き手が隠して戻すたびに通報の数が消えると、
+   * 自動で隠れるのを避け続けられる（#367 の指摘1）。起点を進めるのは運営の判断だけ。
+   */
   async setHidden(
     request: Request,
     commentId: unknown,
@@ -398,11 +404,10 @@ export class CommentStore {
       if (!p) return null;
       const row = await this.db
         .prepare(
-          `UPDATE comments SET status=?,updated_at_ms=MAX(updated_at_ms,?) WHERE id=? AND status=? AND EXISTS(SELECT 1 FROM (${union((t) => t.ownedSql)}) owned WHERE owned.target_kind=comments.target_kind AND owned.target_id=comments.target_id) AND ${live} RETURNING status`,
+          `UPDATE comments SET status=? WHERE id=? AND status=? AND EXISTS(SELECT 1 FROM (${union((t) => t.ownedSql)}) owned WHERE owned.target_kind=comments.target_kind AND owned.target_id=comments.target_id) AND ${live} RETURNING status`,
         )
         .bind(
           hidden ? 'hidden_by_owner' : 'visible',
-          p.nowMs,
           commentId,
           hidden ? 'visible' : 'hidden_by_owner',
           ...KINDS.map(() => p.accountId),
