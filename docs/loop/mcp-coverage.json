@@ -21,33 +21,59 @@
       "label": "公開記事の新着・検索を読む",
       "class": "mcp",
       "tool": "list_recent_articles",
-      "api": ["GET /api/articles"],
-      "pages": ["/", "/search"]
+      "api": [
+        "GET /api/articles"
+      ],
+      "pages": [
+        "/",
+        "/search"
+      ]
     },
     {
       "id": "article.read",
       "label": "公開記事を1本読む",
       "class": "mcp",
       "tool": "get_article",
-      "api": ["GET /api/articles/"],
-      "pages": ["/articles/:id"]
+      "api": [
+        "GET /api/articles/"
+      ],
+      "pages": [
+        "/articles/:id"
+      ]
     },
     {
       "id": "public.browse",
       "label": "公開の作品・学生のページを読む",
       "class": "mcp",
-      "tool": ["list_recent_projects", "get_project", "get_student"],
+      "tool": [
+        "list_recent_projects",
+        "get_project",
+        "get_student"
+      ],
       "basis": "公開 DTO だけを返す読み取りで、C21 の境界の考え方（公開 DTO のみ）に沿う",
-      "api": ["GET /api/projects", "GET /api/students", "GET /api/authors"],
-      "pages": ["/works", "/projects/:id", "/students/:id"]
+      "api": [
+        "GET /api/projects",
+        "GET /api/students",
+        "GET /api/authors"
+      ],
+      "pages": [
+        "/works",
+        "/projects/:id",
+        "/students/:id"
+      ]
     },
     {
       "id": "draft.list",
       "label": "自分の下書き・公開中の記事を一覧する",
       "class": "mcp",
       "tool": "list_my_drafts",
-      "api": ["GET /api/private/drafts", "GET /api/private/own-publications"],
-      "pages": ["/drafts"]
+      "api": [
+        "GET /api/private/drafts",
+        "GET /api/private/own-publications"
+      ],
+      "pages": [
+        "/drafts"
+      ]
     },
     {
       "id": "draft.read",
@@ -60,15 +86,22 @@
       "label": "下書きを作る（取り込みを含む）",
       "class": "mcp",
       "tool": "create_draft",
-      "api": ["POST /api/private/drafts"],
-      "pages": ["/drafts/new"]
+      "api": [
+        "POST /api/private/drafts"
+      ],
+      "pages": [
+        "/drafts/new"
+      ]
     },
     {
       "id": "draft.update",
       "label": "下書きを直す",
       "class": "mcp",
       "tool": "update_draft",
-      "api": ["PUT /api/private/drafts", "PATCH /api/private/drafts"]
+      "api": [
+        "PUT /api/private/drafts",
+        "PATCH /api/private/drafts"
+      ]
     },
     {
       "id": "article.update-published",
@@ -81,41 +114,57 @@
       "label": "下書きを消す",
       "class": "excluded",
       "basis": "C21 acceptance 4「削除…のツールは無く」",
-      "api": ["DELETE /api/private/drafts"]
+      "api": [
+        "DELETE /api/private/drafts"
+      ]
     },
     {
       "id": "draft.media",
       "label": "下書きに写真・画像を付ける",
       "class": "excluded",
       "basis": "C21 acceptance 5「ファイル・添付…を受け取る口は無い」",
-      "api": ["POST /api/private/media", "GET /api/private/media"]
+      "api": [
+        "POST /api/private/media",
+        "GET /api/private/media"
+      ]
     },
     {
       "id": "card.image",
       "label": "記事・作品のカードに出す画像を、添付済みの画像から選ぶ・既定に戻す",
       "class": "excluded",
       "basis": "#311「合否から外すもの」：MCP から選ぶ口は、別経路での実施が記録されたら mcp-gap で判断する（replan の分類待ち）",
-      "api": ["GET /api/private/card-images", "PUT /api/private/card-images"]
+      "api": [
+        "GET /api/private/card-images",
+        "PUT /api/private/card-images"
+      ]
     },
     {
       "id": "draft.project-link",
       "label": "下書きを作品の制作日誌に紐づける・外す",
       "class": "mcp",
       "tool": "list_my_projects",
-      "api": ["DELETE /api/private/agent-connections/draft-projects"]
+      "api": [
+        "DELETE /api/private/agent-connections/draft-projects"
+      ]
     },
     {
       "id": "article.first-publish",
       "label": "記事を初めて公開する",
       "class": "human-only",
       "basis": "AGENTS.md 恒久条件「記事の初めての公開は人だけが行う。配布する MCP に初めての公開の手段を置かない」",
-      "api": ["POST /api/private/publications"]
+      "api": [
+        "POST /api/private/publications"
+      ]
     },
     {
       "id": "project.write",
       "label": "自分の作品を作る・直す",
       "class": "mcp",
-      "tool": ["create_project_draft", "get_my_project_draft", "update_project_draft"],
+      "tool": [
+        "create_project_draft",
+        "get_my_project_draft",
+        "update_project_draft"
+      ],
       "basis": "本人の非公開の下書きとして作るなら C21 と同じ形（作成・更新は本人・在籍期間内・初めての公開は人）で置ける。公開は human-only のまま",
       "api": [
         "POST /api/private/project-",
@@ -129,37 +178,81 @@
       "label": "プロフィール・アイコンを直す",
       "class": "excluded",
       "basis": "C21 acceptance 4「プロフィール…のツールは無く」",
-      "api": ["/api/private/profile", "/api/private/profile-avatar"],
-      "pages": ["/account"]
+      "api": [
+        "/api/private/profile",
+        "/api/private/profile-avatar"
+      ],
+      "pages": [
+        "/account"
+      ]
     },
     {
       "id": "like",
       "label": "いいねする・外す",
       "class": "excluded",
       "basis": "C21 acceptance 4「いいね…のツールは無く」。いいねは公開（恒久条件）なので、本人が押したことが他人に見える",
-      "api": ["/api/private/article-likes"]
+      "api": [
+        "/api/private/article-likes"
+      ]
+    },
+    {
+      "id": "comment.read",
+      "label": "記事のコメントと、自分の記事へのコメントの知らせを読む",
+      "class": "gap",
+      "basis": "DECISIONS 2026-11-29「記事へのコメント」：公開のコメントは誰でも読め、本人の知らせは本人だけ。執筆の材料（G08）として読み取りだけは MCP に足してよい。別経路で読まれたら finish が足す",
+      "api": [
+        "GET /api/comments/",
+        "GET /api/private/comments/",
+        "GET /api/private/comment-notices"
+      ],
+      "pages": [
+        "/articles/:id"
+      ]
+    },
+    {
+      "id": "comment.write",
+      "label": "コメントする・返信する・消す・隠す・通報する",
+      "class": "human-only",
+      "basis": "DECISIONS 2026-11-29「記事へのコメント」：コメントは本人の名前で他人の記事に残る公開の発言。エージェントが代わりに書く道を作らない（いいね・通報と同じ扱い）",
+      "api": [
+        "/api/private/comments"
+      ],
+      "pages": [
+        "/articles/:id"
+      ]
     },
     {
       "id": "report",
       "label": "記事・プロフィール・作品を通報する",
       "class": "excluded",
       "basis": "C21 acceptance 4「通報のツールは無く」",
-      "api": ["/api/private/reports", "/api/private/profile-reports", "/api/private/project-reports"]
+      "api": [
+        "/api/private/reports",
+        "/api/private/profile-reports",
+        "/api/private/project-reports"
+      ]
     },
     {
       "id": "reading-history",
       "label": "自分の閲覧履歴を読む・消す",
       "class": "gap",
       "basis": "本人専用のデータを本人のエージェントに渡すだけ（恒久条件：本人専用で削除できる）。他人には返さない",
-      "api": ["/api/private/reading-history"],
-      "pages": ["/history"]
+      "api": [
+        "/api/private/reading-history"
+      ],
+      "pages": [
+        "/history"
+      ]
     },
     {
       "id": "activity",
       "label": "自分への通知・反応を読む",
       "class": "gap",
       "basis": "本人宛ての通知を本人のエージェントに渡すだけ",
-      "api": ["/api/private/activity", "/api/private/notifications"]
+      "api": [
+        "/api/private/activity",
+        "/api/private/notifications"
+      ]
     },
     {
       "id": "taste.materials",
@@ -172,36 +265,49 @@
       "label": "自分の好みの台帳を読む",
       "class": "mcp",
       "tool": "get_my_taste",
-      "api": ["GET /api/private/my-taste"]
+      "api": [
+        "GET /api/private/my-taste"
+      ]
     },
     {
       "id": "taste.replace",
       "label": "自分の好みの台帳を書き換える",
       "class": "mcp",
       "tool": "replace_my_taste",
-      "api": ["POST /api/private/my-taste"]
+      "api": [
+        "POST /api/private/my-taste"
+      ]
     },
     {
       "id": "taste.share",
       "label": "台帳の行を運営に見せる・見せない",
       "class": "excluded",
       "basis": "C23 acceptance 4「本人だけが切り替えられる…MCP のツールには無い」",
-      "api": ["POST /api/private/my-taste"]
+      "api": [
+        "POST /api/private/my-taste"
+      ]
     },
     {
       "id": "guide.read",
       "label": "書き方・守ることを読む",
       "class": "mcp",
       "tool": "get_writing_guide",
-      "pages": ["/guide", "/agents"]
+      "pages": [
+        "/guide",
+        "/agents"
+      ]
     },
     {
       "id": "agent.connect",
       "label": "AI エージェントの接続を許可・解除する",
       "class": "human-only",
       "basis": "OAuth の同意は本人が画面で行う（C21 acceptance 3・6）",
-      "api": ["/api/private/agent-connections"],
-      "pages": ["/connect"]
+      "api": [
+        "/api/private/agent-connections"
+      ],
+      "pages": [
+        "/connect"
+      ]
     },
     {
       "id": "account.auth",
@@ -215,7 +321,10 @@
         "/api/private/logout-command",
         "/api/private/enrollment"
       ],
-      "pages": ["/login", "/signup"]
+      "pages": [
+        "/login",
+        "/signup"
+      ]
     },
     {
       "id": "operator.review-write",
@@ -233,14 +342,21 @@
       "label": "運営のレビュー・箇所コメントを読む（editor ループの材料）",
       "class": "operator",
       "basis": "運営者だけ。いまは editor ループがリモート D1 を直接読む",
-      "d1": ["editorial_reviews", "editorial_draft_reviews", "editorial_draft_marks"]
+      "d1": [
+        "editorial_reviews",
+        "editorial_draft_reviews",
+        "editorial_draft_marks"
+      ]
     },
     {
       "id": "operator.taste",
       "label": "運営の好みの台帳・集計を読む",
       "class": "operator",
       "basis": "運営者だけ。C22 acceptance 5",
-      "api": ["/api/private/editorial-taste", "/api/private/editorial-taste/shared"]
+      "api": [
+        "/api/private/editorial-taste",
+        "/api/private/editorial-taste/shared"
+      ]
     },
     {
       "id": "operator.moderation",
@@ -252,9 +368,12 @@
         "/api/private/moderation-media",
         "/api/private/project-moderation",
         "/api/private/profile-moderation",
-        "/api/private/publication-stops"
+        "/api/private/publication-stops",
+        "/api/private/comment-moderation"
       ],
-      "pages": ["/moderation"]
+      "pages": [
+        "/moderation"
+      ]
     }
   ]
 }
