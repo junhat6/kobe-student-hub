@@ -18,6 +18,7 @@ import LoadingSkeleton from '../shared/LoadingSkeleton';
 import Icon from '../shared/Icon';
 import { useViewer } from '../shell/viewer';
 import { PublicTime } from '../shared/PublicTime';
+import ArticleShare from './ArticleShare';
 
 function Works() {
   const client = useMemo(() => createPublicWorksClient(fetch, 'ordinary'), []);
@@ -134,6 +135,9 @@ function Project({ id }: { id: string }) {
           </div>
         </div>
         <ProjectText value={project} showTitle={false} surface="ordinary" />
+        <div className="project-share">
+          <ArticleShare kind="projects" id={project.id} title={project.title} />
+        </div>
         {articles.length > 0 && (
           // #307: the same card as the lists. These links carry only id and title, so no time.
           <section className="related-reading project-articles" aria-label="この作品の記事">

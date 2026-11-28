@@ -128,6 +128,14 @@
   background: var(--surface, #fff);
   color: var(--ink-soft, #46525f);
 }
+button.share-link {
+  cursor: pointer;
+}
+.project-share {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0 8px;
+}
 .share-link:hover {
   color: var(--ink, #14202b);
 }

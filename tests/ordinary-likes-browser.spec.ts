@@ -233,7 +233,9 @@ test('the article end shares to X and copies the article link', async ({ page, b
   try {
     const owner = await actor(browser, contexts, '架空制作者-' + key);
     const id = await article(owner, title);
-    await page.addInitScript(() => {
+    // #353: phones get the OS share sheet; a browser without navigator.share keeps X and copy only.
+    const sheet = info.project.name === 'mobile';
+    await page.addInitScript((sheet) => {
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
@@ -242,7 +244,16 @@ test('the article end shares to X and copies the article link', async ({ page, b
           },
         },
       });
-    });
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: sheet
+          ? async (data: ShareData) => {
+              (window as any).__shared = data;
+              throw new DOMException('closed', 'AbortError');
+            }
+          : undefined,
+      });
+    }, sheet);
     await page.goto('/articles/' + id);
     await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
     const share = page.getByRole('group', { name: 'この記事を共有' });
@@ -262,7 +273,18 @@ test('the article end shares to X and copies the article link', async ({ page, b
     await expect(copy).toHaveAttribute('data-state', 'copied');
     expect(await page.evaluate(() => (window as any).__copied)).toBe(articleUrl);
 
-    for (const control of [x, copy]) {
+    const app = share.getByRole('button', { name: 'アプリで共有', exact: true });
+    if (sheet) {
+      await app.click();
+      expect(await page.evaluate(() => (window as any).__shared)).toEqual({
+        title,
+        url: articleUrl,
+      });
+      // A closed sheet is not an error: nothing is printed and the other buttons stay.
+      await expect(share.getByRole('alert')).toHaveCount(0);
+    } else await expect(app).toHaveCount(0);
+
+    for (const control of sheet ? [app, x, copy] : [x, copy]) {
       const box = (await control.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
