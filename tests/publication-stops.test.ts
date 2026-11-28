@@ -349,8 +349,8 @@ it('writes the published title, summary and canonical URL into the page head', a
     expect(h).toContain(`<meta property="og:description" content="${description}" />`);
     expect(h).toContain(`<link rel="canonical" href="${url}" />`);
     expect(h).toContain(`<meta property="og:url" content="${url}" />`);
-    expect(h).toContain('<meta name="twitter:card" content="summary" />');
-    expect(h).not.toContain('og:image');
+    expect(h).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect(h).toContain(`<meta property="og:image" content="${O}/og.png" />`);
     expect(h).not.toContain('content="site"');
     expect(h).not.toContain('<b>');
     expect((await stop(kind, id)).status).toBe(200);

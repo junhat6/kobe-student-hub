@@ -9,7 +9,13 @@ import { ArticlePublicationStore } from './publication';
 import { ProjectStore } from './projects';
 import { CardImageStore } from './card-images';
 import { projectDescriptionPreview } from './project-preview';
-import { DESCRIPTION_CHARS, metaText, withPageMeta, type PageMeta } from './page-meta';
+import {
+  DESCRIPTION_CHARS,
+  metaText,
+  withPageMeta,
+  withSiteImage,
+  type PageMeta,
+} from './page-meta';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const articlePath = new RegExp('^/articles/(' + UUID + ')$');
@@ -124,7 +130,9 @@ export async function indexablePage(request: Request, env: Bindings): Promise<Re
   const listing = await indexable(url, env);
   if (listing) {
     html = html.replace(ROBOTS_META, '');
-    if (listing.meta) html = withPageMeta(html, listing.meta);
+    html = listing.meta
+      ? withPageMeta(html, listing.meta)
+      : withSiteImage(html, env.AUTH_ORIGIN ?? url.origin);
   } else headers.set('X-Robots-Tag', NOINDEX);
   return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
 }
