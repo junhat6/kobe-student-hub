@@ -365,7 +365,8 @@ async function openReport(page: Page, articlePath: string) {
     if (
       path.startsWith('/api/private/') &&
       // The header reads the signed-in reader's own profile, icon version and notices, and the
-      // like and bookmark buttons their own state.
+      // like and bookmark buttons their own state, and the comments their own notices and the
+      // signed-in view of this article's comments (#366).
       ![
         '/api/private/session',
         '/api/private/reading-history',
@@ -373,7 +374,9 @@ async function openReport(page: Page, articlePath: string) {
         '/api/private/profile-avatar',
         '/api/private/notifications',
         '/api/private/bookmarks',
+        '/api/private/comment-notices',
       ].includes(path) &&
+      !path.startsWith('/api/private/comments/article/') &&
       !path.startsWith('/api/private/article-likes/') &&
       // The operator-only editorial review asks once; a non-operator reader gets the same 404.
       !path.startsWith('/api/private/editorial-reviews/')
