@@ -140,6 +140,22 @@ const inventory: Record<string, Inventory> = {
       shared: ['base'],
     },
   },
+  // DECISIONS 2026-11-29: posting and reporting are participation; reading your own view,
+  // deleting your comment, hiding one on your article and operator decisions are base.
+  comments: {
+    className: 'CommentStore',
+    private: {
+      readViewer: ['base', 'base'],
+      post: ['student', 'base', 'base'],
+      remove: ['base'],
+      setHidden: ['base'],
+      report: ['student'],
+      notices: ['base'],
+      queue: ['base'],
+      decide: ['base'],
+    },
+    public: { readPublic: 2 },
+  },
   likes: {
     className: 'ArticleLikeStore',
     private: { getOwn: ['base'], setOwn: ['base', 'base', 'student'] },
@@ -549,16 +565,16 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 127 private SQL sites (91 base, 35 student, one explicit choice) and 23 public sites', () => {
+  it('inventory is exactly 138 private SQL sites (100 base, 37 student, one explicit choice) and 25 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(127);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(91);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(35);
+    expect(guards).toHaveLength(138);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(100);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(37);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)
         .flatMap((item) => Object.values(item.public ?? {}))
         .reduce((a, b) => a + b, 0),
-    ).toBe(23);
+    ).toBe(25);
   });
 });

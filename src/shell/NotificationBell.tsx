@@ -7,6 +7,8 @@ import { noticeLabel } from '../shared/notice-label';
 import Icon from '../shared/Icon';
 import { hasUnseen, markSeen, onSeenChange, readSeenAt } from './notice-seen';
 import { NoticeTime } from '../shared/PublicTime';
+import { createCommentsClient } from '../community/comments-client';
+import type { CommentNotice } from '../comment-types';
 
 const shown = 5;
 
@@ -17,6 +19,9 @@ const shown = 5;
  */
 export default function NotificationBell({ session }: { session: string }) {
   const client = useMemo(() => createModerationClient(), []);
+  // DECISIONS 2026-11-29: comments on your articles and replies to your comments share the bell.
+  const comments = useMemo(() => createCommentsClient(), []);
+  const [commentItems, setCommentItems] = useState<CommentNotice[]>([]);
   const [items, setItems] = useState<OwnModerationNotice[] | null>(null),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0),
@@ -38,11 +43,24 @@ export default function NotificationBell({ session }: { session: string }) {
       },
       () => live && setFailed(true),
     );
+    // A failed comment read leaves the moderation notices as they are.
+    comments.notices().then(
+      (value) => {
+        if (!live) return;
+        setCommentItems(value);
+        if (openRef.current) markSeen(value);
+      },
+      () => {},
+    );
     return () => {
       live = false;
     };
-  }, [client, session, attempt]);
-  const unseen = !!items && hasUnseen(items, seenAt);
+  }, [client, comments, session, attempt]);
+  const unseen = (!!items && hasUnseen(items, seenAt)) || hasUnseen(commentItems, seenAt);
+  const merged = [
+    ...(items ?? []).map((item) => ({ kind: 'moderation' as const, item })),
+    ...commentItems.map((item) => ({ kind: 'comment' as const, item })),
+  ].sort((a, b) => b.item.createdAt - a.item.createdAt);
   return (
     <Popover.Root
       open={open}
@@ -51,6 +69,7 @@ export default function NotificationBell({ session }: { session: string }) {
         if (!next) return;
         setHighlightFrom(readSeenAt());
         if (items) markSeen(items);
+        markSeen(commentItems);
         setAttempt((n) => n + 1);
       }}
     >
@@ -78,26 +97,46 @@ export default function NotificationBell({ session }: { session: string }) {
               </p>
             ) : !items ? (
               <p className="bell-empty">読み込み中…</p>
-            ) : items.length === 0 ? (
+            ) : merged.length === 0 ? (
               <p className="bell-empty">お知らせはまだありません</p>
             ) : (
               <ul className="bell-list">
-                {items.slice(0, shown).map((item) => (
-                  <li
-                    key={item.id}
-                    className={item.createdAt > highlightFrom ? 'is-new' : undefined}
-                  >
-                    <b>
-                      {item.createdAt > highlightFrom && <span className="sr-only">新着 </span>}
-                      {noticeLabel(item)}
-                    </b>
-                    <span className="bell-item-title">{item.title}</span>
-                    <NoticeTime at={item.createdAt} />
-                  </li>
-                ))}
+                {merged.slice(0, shown).map(({ kind, item }) =>
+                  kind === 'comment' ? (
+                    <li
+                      key={'comment.' + item.id}
+                      className={item.createdAt > highlightFrom ? 'is-new' : undefined}
+                    >
+                      <Popover.Close
+                        className="bell-item-link"
+                        render={<Link to={`/articles/${item.targetId}#comment-${item.id}`} />}
+                      >
+                        <b>
+                          {item.createdAt > highlightFrom && <span className="sr-only">新着 </span>}
+                          <Icon name={item.kind === 'reply' ? 'reply' : 'comment'} size={14} />
+                          {item.authorName}さんが{item.kind === 'reply' ? '返信' : 'コメント'}
+                        </b>
+                        <span className="bell-item-title">{item.title}</span>
+                        <NoticeTime at={item.createdAt} />
+                      </Popover.Close>
+                    </li>
+                  ) : (
+                    <li
+                      key={item.id}
+                      className={item.createdAt > highlightFrom ? 'is-new' : undefined}
+                    >
+                      <b>
+                        {item.createdAt > highlightFrom && <span className="sr-only">新着 </span>}
+                        {noticeLabel(item)}
+                      </b>
+                      <span className="bell-item-title">{item.title}</span>
+                      <NoticeTime at={item.createdAt} />
+                    </li>
+                  ),
+                )}
               </ul>
             )}
-            {!!items?.length && (
+            {merged.some((m) => m.kind === 'moderation') && (
               <Popover.Close
                 className="menu-item bell-more"
                 render={<Link to="/account#notifications" />}

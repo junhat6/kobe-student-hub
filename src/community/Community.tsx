@@ -18,6 +18,7 @@ import PublicArticleCard from '../editor/PublicArticleCard';
 import ArticleLikeButton from './ArticleLikeButton';
 import ArticleShare from './ArticleShare';
 import BookmarkButton from '../bookmarks/BookmarkButton';
+import Comments from './Comments';
 import OrdinaryArticleReport from './OrdinaryArticleReport';
 import ArticleHandoff from '../agent/ArticleHandoff';
 import EditorialReview from './EditorialReview';
@@ -184,6 +185,7 @@ function StudentArticle({ id }: { id: string }) {
             }
           />
         </div>
+        <Comments key={`comments-${entry.id}`} kind="article" targetId={entry.id} />
         <EditorialReview key={`editorial-${entry.id}`} contentId={entry.id} />
         <RelatedReading key={`related-${entry.id}`} id={entry.id} />
       </article>

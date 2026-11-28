@@ -7,6 +7,7 @@ import { createPrivatePublicationHandler } from './publication-http';
 import { createPrivateOwnPublicationsHandler } from './own-publications-http';
 import { createPrivatePublicationStopHandler } from './publication-stops-http';
 import { createPrivateLikeHandler } from './likes-http';
+import { createCommentHandler } from './comments-http';
 import { createModerationHandler } from './moderation-http';
 import { createPublicArticleHandler } from './public-articles-http';
 import { createPublicProjectHandler } from './public-projects-http';
@@ -73,6 +74,7 @@ export function createOrdinaryDraftHandler(
     clock,
   );
   const avatars = createProfileAvatarHandler(db, origin, clock);
+  const comments = createCommentHandler(db, origin, options.operatorIds ?? [], clock);
   const editorial = createEditorialReviewHandler(
     db,
     origin,
@@ -101,6 +103,14 @@ export function createOrdinaryDraftHandler(
       path === '/api/private/editorial-taste'
     )
       return editorial(request);
+    // Comments (DECISIONS 2026-11-29) own /api/comments, /api/private/comments*,
+    // /api/private/comment-notices and /api/private/comment-moderation*.
+    if (
+      path === '/api/comments' ||
+      path.startsWith('/api/comments/') ||
+      path.startsWith('/api/private/comment')
+    )
+      return comments(request);
     if (path.startsWith('/api/private/profile-avatar') || path.startsWith('/api/profile-avatars'))
       return avatars(request);
     // The private profile handler owns /api/private/profile*, so route these first.
