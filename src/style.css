@@ -75,15 +75,13 @@ header {
   font-weight: 800;
   letter-spacing: -0.5px;
 }
+/* The logo is a CSS background, not an <img>: the page's own images stay countable in tests. */
 .brand-icon {
-  background: #e6f5ff;
-  color: #1786c8;
+  background: url('/favicon.svg') center / contain no-repeat;
   border-radius: 11px;
   width: 42px;
   height: 42px;
-  display: grid;
-  place-content: center;
-  font-size: 29px;
+  flex: none;
 }
 .brand small {
   display: block;
@@ -949,7 +947,6 @@ footer > span {
   .brand-icon {
     height: 34px;
     width: 34px;
-    font-size: 23px;
   }
   nav {
     gap: 17px;
@@ -1152,10 +1149,6 @@ footer > span {
   font-size: 16px;
   line-height: 1.8;
   font-feature-settings: normal;
-}
-.brand-icon {
-  color: #2a73af;
-  background: #edf7ff;
 }
 .hero h1 span {
   color: #1682d4;

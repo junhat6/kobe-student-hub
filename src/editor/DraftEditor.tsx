@@ -815,7 +815,7 @@ export default function DraftEditor({
           </a>
           <header className="editor-header">
             <div className="editor-brand">
-              <span aria-hidden="true">k.</span>
+              <span aria-hidden="true" />
               <div>
                 Kobe Student Hub<small>書きながら、経験を言葉に。</small>
               </div>
