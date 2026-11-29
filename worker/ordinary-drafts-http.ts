@@ -19,6 +19,7 @@ import { createPrivateProjectReportHandler } from './project-reports-http';
 import { createPrivateProfileReportHandler } from './profile-reports-http';
 import { createMediaHandler } from './media-http';
 import { createCardImageHandler } from './card-images';
+import { createAiDisclosureHandler } from './ai-disclosures';
 import { createProfileAvatarHandler } from './profile-avatars-http';
 import { createOrdinaryDiscoveryHandler } from './ordinary-discovery-http';
 import { createEditorialReviewHandler } from './editorial-reviews-http';
@@ -52,6 +53,7 @@ export function createOrdinaryDraftHandler(
     createOwnActivityHandler(db, origin, clock),
     createMediaHandler(db, origin, clock, options.mediaBucket),
     createCardImageHandler(db, origin, clock),
+    createAiDisclosureHandler(db, origin, clock),
     createOrdinaryDiscoveryHandler(db, origin, clock),
     createPublicStudentHandler(db, origin, clock),
     createPublicArticleHandler(db, origin, clock),

@@ -1,5 +1,6 @@
 import { ProjectStore } from './projects';
 import { CardImageStore } from './card-images';
+import { AiDisclosureStore } from './ai-disclosures';
 import type { PublicProjectDiscovery, PublicProjectPage } from '../src/project-types';
 
 const projectPath =
@@ -21,6 +22,7 @@ export function createPublicProjectHandler(
 ) {
   const store = new ProjectStore(db, origin, clock);
   const images = new CardImageStore(db, origin, clock);
+  const marks = new AiDisclosureStore(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     if (
@@ -80,6 +82,9 @@ export function createPublicProjectHandler(
           const image = paths.get(entry.id);
           return image ? { ...entry, image } : entry;
         });
+        // #362: the owner's 「AI による生成」 level; 'none' adds nothing.
+        const ai = (await marks.readPublic([], [page.project.id])).get(page.project.id);
+        if (ai) page.ai = ai;
       }
       const body = JSON.stringify(value);
       if (new TextEncoder().encode(body).byteLength > (project ? 65536 : 262144))

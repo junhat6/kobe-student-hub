@@ -1,5 +1,6 @@
 // Local-only standalone project model, separate from article/minutes/report semantics.
 import type { Profile } from './types';
+import type { PublicAiDisclosure } from './shared/ai-disclosure';
 export interface ProjectFields {
   title: string;
   description: string;
@@ -66,6 +67,8 @@ export const PROJECT_JOURNAL_LIMIT = 20;
 export interface PublicProjectPage extends PublicProjectReader {
   articles: PublicProjectArticleLink[];
   journal: PublicProjectJournalEntry[];
+  /** 「AI による生成」 (#362); absent for 'none' and from an older Worker. */
+  ai?: PublicAiDisclosure;
 }
 /** Owner view of a published project's journal links: fixed at publish time vs. added later. */
 export interface ProjectJournal {

@@ -1,3 +1,4 @@
+import { splitAiDisclosure, type PublicAiDisclosure } from '../shared/ai-disclosure';
 import { readBoundedJson } from '../shared/http-client';
 import { cardKeys } from '../shared/card-image';
 import { isProjectStage, PROJECT_JOURNAL_LIMIT, type ProjectStage } from '../project-types';
@@ -101,10 +102,15 @@ export function validProjectPage(
 ): v is PublicProjectReader & {
   articles?: PublicProjectArticleLink[];
   journal?: PublicProjectJournalEntry[];
+  ai?: PublicAiDisclosure;
 } {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const { articles, journal, ...reader } = v as Record<string, unknown>;
-  if (!Object.hasOwn(v, 'articles')) return validProjectReader(v, id);
+  // #362: the optional `ai` level is checked on its own; any other value refuses the whole DTO.
+  const split = splitAiDisclosure(v);
+  if (!split) return false;
+  const w = split.rest as Record<string, unknown>;
+  const { articles, journal, ...reader } = w;
+  if (!Object.hasOwn(w, 'articles')) return validProjectReader(w, id);
   return (
     validProjectReader(reader, id) &&
     Array.isArray(articles) &&
@@ -117,7 +123,7 @@ export function validProjectPage(
         Boolean(a.title.trim()),
     ) &&
     new Set(articles.map((a) => (a as { id: string }).id)).size === articles.length &&
-    (!Object.hasOwn(v, 'journal') ||
+    (!Object.hasOwn(w, 'journal') ||
       (Array.isArray(journal) &&
         journal.length <= PROJECT_JOURNAL_LIMIT &&
         journal.every(

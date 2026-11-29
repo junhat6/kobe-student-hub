@@ -16,6 +16,7 @@ import { MEDIA_PER_DRAFT, referencedMediaIds } from '../shared/media';
 import { hasVisibleCharacter } from '../project-input';
 import MediaPublicationPreview from './MediaPublicationPreview';
 import CardImageChooser from './CardImageChooser';
+import AiDisclosureChooser from './AiDisclosureChooser';
 import { publicPaths, type PublicSurface } from '../shared/public-paths';
 import type { AgentArticleMetadata } from '../agent/article-format';
 import { describeFindings, scanDraft } from '../shared/secret-scan';
@@ -644,6 +645,14 @@ export default function PublicationComposer({
                     <p className="publication-warning">
                       タグの文字数・件数・重複を確認してください。
                     </p>
+                  )}
+                  {ordinary && (
+                    <AiDisclosureChooser
+                      kind="articles"
+                      draftId={draft.id}
+                      csrfToken={csrfToken}
+                      fetcher={fetcher}
+                    />
                   )}
                   {ordinary ? (
                     <details

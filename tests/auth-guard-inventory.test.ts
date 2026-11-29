@@ -47,6 +47,16 @@ const inventory: Record<string, Inventory> = {
     },
     public: { readPublicPaths: 3 },
   },
+  // #362: the owner's 「AI による生成」 level. Choosing is participation; reading is the owner's.
+  // The public lookup returns only the level of ids already read through the public bounds.
+  'ai-disclosures': {
+    className: 'AiDisclosureStore',
+    private: {
+      read: ['base'],
+      choose: ['base', 'student'],
+    },
+    public: { readPublic: 2 },
+  },
   drafts: {
     className: 'PrivateDraftStore',
     private: {
@@ -572,16 +582,16 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 138 private SQL sites (100 base, 37 student, one explicit choice) and 27 public sites', () => {
+  it('inventory is exactly 141 private SQL sites (102 base, 38 student, one explicit choice) and 29 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(138);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(100);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(37);
+    expect(guards).toHaveLength(141);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(102);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(38);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)
         .flatMap((item) => Object.values(item.public ?? {}))
         .reduce((a, b) => a + b, 0),
-    ).toBe(27);
+    ).toBe(29);
   });
 });

@@ -275,6 +275,7 @@ for (const f of [
   '0055_private_bookmarks.sql',
   '0058_search_index.sql',
   '0059_comments.sql',
+  '0060_ai_disclosures.sql',
 ]) {
   const sql = readFileSync('migrations/' + f, 'utf8');
   const parts = sql.includes('-- @statement')

@@ -1,3 +1,4 @@
+import AiDisclosureMark from '../shared/AiDisclosureMark';
 import { RecordReadingHistory } from '../history/RecordReadingHistory';
 import { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -108,6 +109,7 @@ function Project({ id }: { id: string }) {
               </Link>
             )}
           </div>
+          <AiDisclosureMark level={value.ai} />
           <div className="detail-author">
             <Link className="author" to={`/students/${author.id}/works`}>
               <AuthorAvatar

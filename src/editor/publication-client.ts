@@ -1,3 +1,4 @@
+import { splitAiDisclosure } from '../shared/ai-disclosure';
 import { publicPaths, type PublicSurface } from '../shared/public-paths';
 import { boundedReadFailure, readBoundedJson } from '../shared/http-client';
 import { validMediaIds } from '../shared/media';
@@ -100,7 +101,12 @@ function publicationDates(v: unknown, updatedAt: unknown): boolean {
     typeof v.revised === 'boolean'
   );
 }
-function article(v: unknown): v is PublishedArticleDetail {
+/** #362: the optional `ai` level is checked on its own; any other value refuses the whole DTO. */
+function article(value: unknown): value is PublishedArticleDetail {
+  const split = splitAiDisclosure(value);
+  return split !== null && articleWithoutAi(split.rest);
+}
+function articleWithoutAi(v: unknown): v is PublishedArticleDetail {
   if (
     !(
       keys(v, ['entry', 'author']) ||

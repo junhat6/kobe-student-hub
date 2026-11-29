@@ -21,6 +21,7 @@ import MarkdownRenderer from '../MarkdownRenderer';
 import MediaAttachments from './MediaAttachments';
 import MediaPublicationPreview from './MediaPublicationPreview';
 import CardImageChooser from './CardImageChooser';
+import AiDisclosureChooser from './AiDisclosureChooser';
 import { MEDIA_PER_DRAFT, referencedMediaIds } from '../shared/media';
 import type { RescueChannel } from '../account/AccountSessionBoundary';
 import Celebration from '../shared/Celebration';
@@ -983,6 +984,14 @@ export default function ProjectRegistration({
             fetcher={fetcher}
             scopeKey={csrfToken}
           />
+          {surface === 'ordinary' && writable && (
+            <AiDisclosureChooser
+              kind="projects"
+              draftId={saved.id}
+              csrfToken={csrfToken}
+              fetcher={fetcher}
+            />
+          )}
           {surface === 'ordinary' && writable && (
             <CardImageChooser
               kind="projects"

@@ -266,6 +266,22 @@
       "status": "unverified",
       "evidence": "",
       "production": "pending"
+    },
+    {
+      "id": "G17",
+      "objective": "O3",
+      "capability": "記事・作品の「AI による生成」の表示（タグとは別の枠。なし／AI で手伝った／AI が生成。2026-11-29 オーナー依頼 #362）",
+      "risk": "R2",
+      "acceptance": [
+        "1. 書き手が下書き画面で 3 段階を選べ、公開済みの記事・作品も公開したまま変えられる。変えられるのは在籍中の本人だけ（tests/ai-disclosures.test.ts・tests/ordinary-ai-disclosure-browser.spec.ts）",
+        "2. MCP で作った記事・作品の下書きは、書き手が選ぶまで「AI が生成」になっている（tests/ai-disclosures.test.ts）",
+        "3. 公開 DTO に出るのは段階だけ（下書き id・アカウントを出さない）。1 つ前の schema でも記事・作品のページは読める（tests/ai-disclosures.test.ts）",
+        "4. 本番の記事ページに、タイトルの近くでアイコンとラベルが出る",
+        "5. 短い投稿（#358）が入ったときに同じ段階と部品を使える形になっている（src/shared/ai-disclosure.ts、DECISIONS 2026-11-29）"
+      ],
+      "status": "unverified",
+      "evidence": "",
+      "production": "pending"
     }
   ],
   "health": [

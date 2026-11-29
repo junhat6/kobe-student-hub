@@ -1,3 +1,4 @@
+import type { PublicAiDisclosure } from './shared/ai-disclosure';
 type ContentKind = 'article' | 'project';
 export interface Profile {
   id: string;
@@ -36,6 +37,8 @@ export interface PublishedArticleDetail {
   author: Profile;
   /** Japan day of the first public revision; `revised` is true once a later revision was published. */
   publication?: { publishedOn: string; publishedAt?: string; revised: boolean };
+  /** 「AI による生成」 (#362); absent for 'none' and from an older Worker. */
+  ai?: PublicAiDisclosure;
 }
 
 export type PublishedArticleSummary = Pick<

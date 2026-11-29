@@ -75,6 +75,7 @@ export function writingGuide(origin: string, personal: string[] = []) {
     '- タイトルは200文字以内。本文は Markdown（見出しは ## から）、256KB 以内。front matter は付けない。',
     '- 概要案・タグ案は summary・tags で渡せる。公開情報に入るのは、本人がアプリの「公開の準備」で押したときだけ。',
     `- 下書きの作成は1アカウントにつき1日${DAILY_AGENT_DRAFTS}件まで。`,
+    '- MCP で作った下書きには、公開ページのタイトルの近くに「AI が生成」の印が付く（タグとは別の枠。段階は なし／AI で手伝った／AI が生成）。変えられるのは本人だけで、下書き画面の「AI の利用」から選ぶ。',
     '',
     ...MARKDOWN_NOTATION,
     '',

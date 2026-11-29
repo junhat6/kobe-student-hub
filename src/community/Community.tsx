@@ -1,3 +1,4 @@
+import AiDisclosureMark from '../shared/AiDisclosureMark';
 import { usePublicRead, ReadFailure, ReadMissing } from './public-read';
 import Projects from './Projects';
 import Search from './Search';
@@ -104,6 +105,7 @@ function StudentArticle({ id }: { id: string }) {
         </Link>
         <div className="detail-header">
           <h1>{entry.title}</h1>
+          <AiDisclosureMark level={value.ai} />
           <p className="detail-summary">{entry.summary}</p>
           <div className="detail-author">
             <Link className="author" to={`/students/${author.id}`}>

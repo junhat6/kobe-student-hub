@@ -135,6 +135,16 @@
       ]
     },
     {
+      "id": "ai.disclosure",
+      "label": "記事・作品の「AI による生成」の段階（なし／AI で手伝った／AI が生成）を選ぶ",
+      "class": "excluded",
+      "basis": "#362：MCP で作った下書きは最初から「AI が生成」になる（サーバーの既定）。印を下げられるのは本人の画面だけにし、エージェントが自分の印を外す口は置かない",
+      "api": [
+        "GET /api/private/ai-disclosures",
+        "PUT /api/private/ai-disclosures"
+      ]
+    },
+    {
       "id": "draft.project-link",
       "label": "下書きを作品の制作日誌に紐づける・外す",
       "class": "mcp",

@@ -2,7 +2,8 @@ import { ArticlePublicationStore } from './publication';
 import { ArticleLikeStore } from './likes';
 import { canonicalOrigin } from './http-boundary';
 import { CardImageStore } from './card-images';
-import type { PublicDiscovery } from '../src/types';
+import { AiDisclosureStore } from './ai-disclosures';
+import type { PublicDiscovery, PublishedArticleDetail } from '../src/types';
 
 const ARTICLES = '/api/articles';
 const AUTHORS = '/api/authors';
@@ -32,6 +33,7 @@ export function createPublicArticleHandler(
   const publications = new ArticlePublicationStore(db, origin, clock);
   const likes = new ArticleLikeStore(db, origin, clock);
   const images = new CardImageStore(db, origin, clock);
+  const marks = new AiDisclosureStore(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     const articleRoute = url.pathname === ARTICLES || url.pathname.startsWith(ARTICLES + '/');
@@ -74,6 +76,12 @@ export function createPublicArticleHandler(
           const image = paths.get(card.entry.id);
           if (image) card.entry = { ...card.entry, image };
         }
+      }
+      // #362: the article page carries the owner's 「AI による生成」 level; 'none' adds nothing.
+      if (article) {
+        const detail = result as PublishedArticleDetail;
+        const ai = (await marks.readPublic([detail.entry.id], [])).get(detail.entry.id);
+        if (ai) detail.ai = ai;
       }
       const body = JSON.stringify(result);
       const limit = article ? ARTICLE_BYTES : LIST_BYTES;
