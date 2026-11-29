@@ -301,7 +301,7 @@ describe('AI disclosures', () => {
     ).rejects.toThrow();
   });
 
-  it('shows no level once the article or project is stopped', async () => {
+  it('a stopped article or project answers 404 without its level (the page bound stops it before readPublic)', async () => {
     const a = await article({ agent: true });
     const p = await project({ agent: true });
     for (const [kind, target] of [
