@@ -19,7 +19,6 @@
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  font-size: 22px;
 }
 .site-header .brand small {
   display: none;
@@ -175,7 +174,6 @@
   .site-header .brand-icon {
     width: 30px;
     height: 30px;
-    font-size: 19px;
   }
   .header-cta {
     padding: 0 14px;

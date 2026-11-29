@@ -189,9 +189,7 @@ export default function SiteHeader() {
         className={'shell site-header-row' + (viewer.status === 'signed-in' ? ' is-signed-in' : '')}
       >
         <Link to="/" className="brand">
-          <span className="brand-icon" aria-hidden="true">
-            k.
-          </span>
+          <span className="brand-icon" aria-hidden="true" />
           <span className="brand-name">
             Kobe Student Hub<small>知る。つくる。分かち合う。</small>
           </span>

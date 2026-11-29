@@ -84,15 +84,10 @@
   font-size: 18px;
 }
 .editor-brand > span {
-  color: #2a73af;
-  background: #edf7ff;
-  border-radius: 10px;
-  font-size: 30px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
+  background: url('/favicon.svg') center / contain no-repeat;
   width: 44px;
   height: 44px;
+  flex: none;
 }
 .editor-brand small {
   display: block;
