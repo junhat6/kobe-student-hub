@@ -88,7 +88,7 @@ test('reading screens hold their place while loading', async ({ browser }, info)
     await page.unrouteAll();
 
     // Search: the count line already says what is loading, so the placeholder stays silent.
-    reads = await gate(page, (url) => url.pathname === '/api/articles');
+    reads = await gate(page, (url) => url.pathname === '/api/search');
     await page.goto('/search?q=' + encodeURIComponent('架空'));
     await reads.waitHeld();
     await expect(page.locator('.search-result-count')).toContainText('記事：読み込み中');
