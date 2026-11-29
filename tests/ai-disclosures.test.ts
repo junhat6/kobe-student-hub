@@ -301,6 +301,50 @@ describe('AI disclosures', () => {
     ).rejects.toThrow();
   });
 
+  it('shows no level once the article or project is stopped', async () => {
+    const a = await article({ agent: true });
+    const p = await project({ agent: true });
+    for (const [kind, target] of [
+      ['article', a.contentId],
+      ['project', p.projectId],
+    ] as const)
+      expect(
+        await call('stop', {
+          kind,
+          id: target,
+          input: { expectedSourceVersion: 1, confirmStop: true },
+        }),
+      ).not.toBeNull();
+    const article404 = await mf.dispatchFetch(O + '/api/articles/' + a.contentId);
+    expect(article404.status).toBe(404);
+    expect(await article404.text()).not.toContain('generated');
+    const project404 = await mf.dispatchFetch(O + '/api/projects/' + p.projectId);
+    expect(project404.status).toBe(404);
+    expect(await project404.text()).not.toContain('generated');
+  });
+
+  it('enforces the owner boundary on the project table as well', async () => {
+    const theirs = await project({ n: 1, publish: false });
+    const db = await mf.getD1Database('DB');
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO project_ai_disclosures(draft_id,owner_account_id,level,updated_at_ms) VALUES(?,'account-0','generated',?)",
+        )
+        .bind(theirs.draftId, NOW)
+        .run(),
+    ).rejects.toThrow();
+    const a = await article();
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO project_ai_disclosures(draft_id,owner_account_id,level,updated_at_ms) VALUES(?,'account-0','generated',?)",
+        )
+        .bind(a.draftId, NOW)
+        .run(),
+    ).rejects.toThrow();
+  });
+
   it('refuses a change once the student is no longer enrolled', async () => {
     const a = await article({ n: 1 });
     const db = await mf.getD1Database('DB');
