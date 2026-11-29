@@ -7,7 +7,7 @@ import { createDraftClient, type EditorDraft, type DraftSummary } from './draft-
 import type { RescueChannel } from '../account/AccountSessionBoundary';
 import './editor.css';
 import PublicationComposer from './PublicationComposer';
-import MediaAttachments from './MediaAttachments';
+import MediaAttachments, { type MediaAttachmentsHandle } from './MediaAttachments';
 import ShopReviewGuide, { withShopReviewTemplate } from './ShopReviewGuide';
 import AgentWritingPanel from '../agent/AgentWritingPanel';
 import EditorialReview from '../community/EditorialReview';
@@ -218,6 +218,9 @@ export default function DraftEditor({
   const pendingFormat = useRef<MarkdownFormat | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<BodyEditorHandle>(null);
+  const mediaRef = useRef<MediaAttachmentsHandle>(null);
+  const [pasteError, setPasteError] = useState('');
+  useEffect(() => setPasteError(''), [draft?.id]);
   const currentText = useRef(text);
   currentText.current = text;
   const dirty = Boolean(draft && !same(text, draft));
@@ -726,6 +729,51 @@ export default function DraftEditor({
     setText((t) => ({ ...t, body: result.body }));
     return true;
   }
+  /**
+   * A pasted screenshot or dropped image is saved like 「画像を選ぶ」 and its line goes where it was
+   * put, as in Zenn・GitHub (#351). Until it is saved only an icon marks the place, so autosave
+   * never writes a half-made line; a refusal or failure leaves the body as it was.
+   */
+  function pasteFiles(files: File[], at: number) {
+    const media = mediaRef.current;
+    const area = bodyRef.current;
+    if (!media || !area || editingLocked || preview || compositionRef.current) return false;
+    setPasteError('');
+    if (files.some((f) => f.type !== 'image/png' && f.type !== 'image/jpeg')) {
+      setPasteError('JPEGかPNGの画像だけ入れられます。');
+      return true;
+    }
+    const refused = media.refusal(files.length);
+    if (refused) {
+      setPasteError(refused);
+      return true;
+    }
+    const tokens = files.map(() => area.markUpload(at));
+    void (async () => {
+      for (const [i, file] of files.entries()) {
+        const result = await (mediaRef.current?.attach(file) ??
+          Promise.resolve({ reason: '画像を保存できませんでした。' }));
+        const field = bodyRef.current;
+        const place = field?.takeUpload(tokens[i]) ?? null;
+        if (!mounted.current) return;
+        if ('reason' in result) {
+          setPasteError(result.reason);
+          continue;
+        }
+        const value = field?.text() ?? null;
+        if (!field || place === null || value === null) continue;
+        const selection = field.selection();
+        const line = `![画像](${result.path})`;
+        const inserted = insertOwnLine(value, place, place, line);
+        cancelAutosave();
+        // Move the cursor past the image only if it was still waiting where the image was put.
+        pendingFormat.current =
+          selection && selection.start === place && selection.end === place ? inserted : null;
+        setText((t) => ({ ...t, body: inserted.body }));
+      }
+    })();
+    return true;
+  }
   // The title wraps and grows with its lines, like Zenn・note, so a long title can be reread
   // whole on a phone instead of being cut at the right edge (#281).
   const titleValue = text.title;
@@ -1178,6 +1226,7 @@ export default function DraftEditor({
                         onCompositionStart={startComposition}
                         onCompositionEnd={endComposition}
                         onPaste={pasteEmbed}
+                        onFiles={pasteFiles}
                         onBold={() => format('bold')}
                         onChange={(body) => {
                           cancelAutosave();
@@ -1186,6 +1235,19 @@ export default function DraftEditor({
                         }}
                       />
                     </React.Suspense>
+                    {pasteError && (
+                      <p className="editor-paste-error" role="alert">
+                        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
+                          <path
+                            d="M8 1.5 15 14H1zM8 6v4M8 11.5v1"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                          />
+                        </svg>
+                        {pasteError}
+                      </p>
+                    )}
                   </>
                 )}
                 {/* The size matters only near the limit, so the ordinary page shows it from
@@ -1261,6 +1323,7 @@ export default function DraftEditor({
                   />
 
                   <MediaAttachments
+                    ref={mediaRef}
                     key={draft.id + csrfToken}
                     kind="articles"
                     draft={draft}

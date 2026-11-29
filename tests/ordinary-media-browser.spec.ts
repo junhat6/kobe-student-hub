@@ -216,6 +216,75 @@ test('pasted Google マップ embed HTML and an Instagram URL become consent-gat
   });
   expect(await page.evaluate(() => Reflect.get(window, '__fixtureCspDirectives'))).toEqual([]);
 });
+test('a pasted screenshot is saved privately and its line goes where it was pasted; a dropped GIF is refused without sending (#351)', async ({
+  page,
+}, info) => {
+  await article(page, info);
+  const body = page.getByLabel('Markdown本文', { exact: true });
+  await expect(page.locator('.media-attachments')).toHaveAttribute('aria-busy', 'false');
+  const puts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && new URL(r.url()).pathname.startsWith('/api/private/media/'))
+      puts.push(r.url());
+  });
+  // Hold the upload so the place keeps an icon, not a half-made line, while it is saved.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/api\/private\/media\//, async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fallback();
+  });
+  const before = '## 実験の画面\n\n';
+  const rest = (await bodyValue(body)).slice(before.length);
+  await selectBody(body, before.length, before.length);
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/api/private/media/'),
+  );
+  await body.evaluate((area: HTMLElement, bytes: number[]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+    area.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, Array.from(screen));
+  await expect(body.getByRole('img', { name: '画像を保存中', exact: true })).toBeVisible();
+  await expectBody(body, before + rest);
+  await body.pressSequentially('前に');
+  release();
+  const r = await saved;
+  expect(r.status()).toBe(201);
+  const { id } = (await r.json()) as { id: string };
+  await expectBody(body, `${before}前に\n\n![画像](/api/media/${id})\n\n${rest}`);
+  await expect(body.getByRole('img', { name: '画像を保存中', exact: true })).toHaveCount(0);
+  await expect(page.locator('.media-attachments img[src^="blob:"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
+  const image = page.getByLabel('Markdownプレビュー', { exact: true }).locator('img[src^="blob:"]');
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+    .toBe(true);
+  await page.getByRole('button', { name: '編集', exact: true }).click();
+  // Not a supported format: refused with a reason, nothing sent, the body is unchanged.
+  const text = await bodyValue(body);
+  await body.evaluate((area: HTMLElement) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([71, 73, 70, 56])], 'a.gif', { type: 'image/gif' }));
+    const box = area.getBoundingClientRect();
+    area.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + 20,
+        clientY: box.top + 20,
+      }),
+    );
+  });
+  await expect(page.locator('.editor-paste-error')).toHaveText('JPEGかPNGの画像だけ入れられます。');
+  await expectBody(body, text);
+  expect(puts).toHaveLength(1);
+});
 test('article image stays private until explicit saved-version publication and fresh acquisition stops with owner stop', async ({
   page,
   browser,

@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Button } from '@base-ui/react/button';
 import { createMediaClient, MediaLimitError, prepareImage } from './media-client';
 import PrivateImage from './PrivateImage';
-import { MEDIA_PER_DRAFT, publicMediaPath, type MediaReceipt } from '../shared/media';
+import {
+  MEDIA_LIMIT_MESSAGE,
+  MEDIA_PER_DRAFT,
+  publicMediaPath,
+  type MediaReceipt,
+} from '../shared/media';
 import type { PhotoMarker } from './photo-marker';
 import './media.css';
+/** Lets the body field save a pasted or dropped image through this panel's upload (#351). */
+export interface MediaAttachmentsHandle {
+  /** Why `count` more images cannot be added now, or null. Checked before anything is sent. */
+  refusal(count: number): string | null;
+  /** Saves one image like 「画像を選ぶ」; resolves with its public path or the reason it was not added. */
+  attach(file: File): Promise<{ path: string } | { reason: string }>;
+}
 interface Props {
   kind: 'articles' | 'projects';
   draft: { id: string; version: number };
@@ -18,18 +30,21 @@ interface Props {
   onBusy?: (busy: boolean) => void;
   onUncertain?: (uncertain: boolean) => void;
 }
-export default function MediaAttachments({
-  kind,
-  draft,
-  csrfToken,
-  fetcher,
-  disabled,
-  onInsert,
-  markers = [],
-  onPlace,
-  onBusy,
-  onUncertain,
-}: Props) {
+export default forwardRef<MediaAttachmentsHandle, Props>(function MediaAttachments(
+  {
+    kind,
+    draft,
+    csrfToken,
+    fetcher,
+    disabled,
+    onInsert,
+    markers = [],
+    onPlace,
+    onBusy,
+    onUncertain,
+  }: Props,
+  ref,
+) {
   const client = useMemo(() => createMediaClient(csrfToken, fetcher), [csrfToken, fetcher]);
   const [images, setImages] = useState<MediaReceipt[]>([]),
     [message, setMessage] = useState(''),
@@ -120,7 +135,12 @@ export default function MediaAttachments({
       }
     }
   }
-  async function send(command: { id: string; blob: Blob; version: number }, signal: AbortSignal) {
+  /** With `placed`, the caller writes the line itself (a paste/drop at the cursor). */
+  async function send(
+    command: { id: string; blob: Blob; version: number },
+    signal: AbortSignal,
+    placed = false,
+  ): Promise<{ id: string } | { reason: string }> {
     setPending(command);
     try {
       const r = await client.upload(
@@ -131,21 +151,64 @@ export default function MediaAttachments({
         command.blob,
         signal,
       );
-      if (!current.current) return;
+      if (!current.current) return { id: r.id };
       setPending(null);
       setImages((old) => [...old.filter((i) => i.id !== r.id), r]);
-      setMessage(`画像を保存して${insert(r.id)}位置情報などは消してあります。`);
+      setMessage(
+        `画像を保存して${placed ? '本文に入れました。' : insert(r.id)}位置情報などは消してあります。`,
+      );
+      return { id: r.id };
     } catch (error) {
-      if (!current.current) return;
       if (error instanceof MediaLimitError) {
         // A definitive refusal: nothing was saved, so there is nothing to confirm or resend.
-        setPending(null);
-        setMessage(error.message);
-        return;
+        if (current.current) {
+          setPending(null);
+          setMessage(error.message);
+        }
+        return { reason: error.message };
       }
-      setMessage('画像を保存できたか分かりませんでした。');
+      const reason = '画像を保存できたか分かりませんでした。';
+      if (current.current) setMessage(reason);
+      return { reason };
     }
   }
+  function refusal(count: number): string | null {
+    if (disabled || !loaded || locked.current)
+      return '今は画像を追加できません。少し待ってください。';
+    if (listFailed) return '保存した画像を読み込めませんでした。';
+    if (pending) return '結果未確定の画像があります。下の「画像」で確かめてください。';
+    if (images.length + count > MEDIA_PER_DRAFT) return MEDIA_LIMIT_MESSAGE.draft;
+    return null;
+  }
+  // Recreated every render so the body field always reads the current state.
+  useImperativeHandle(ref, () => ({
+    refusal,
+    async attach(selected) {
+      const refused = refusal(1);
+      if (refused) return { reason: refused };
+      let result: { path: string } | { reason: string } = {
+        reason: '画像の準備ができませんでした。',
+      };
+      await run(async (signal) => {
+        try {
+          setMessage('画像を縮小・最適化しています…');
+          const blob = await prepareImage(selected);
+          if (!current.current || signal.aborted) return;
+          const r = await send(
+            { id: crypto.randomUUID(), blob, version: draft.version },
+            signal,
+            true,
+          );
+          result = 'id' in r ? { path: publicMediaPath(r.id) } : r;
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : '画像の準備ができませんでした。';
+          if (current.current) setMessage(reason);
+          result = { reason };
+        }
+      });
+      return result;
+    },
+  }));
   async function select(selected: File) {
     await run(async (signal) => {
       try {
@@ -232,7 +295,11 @@ export default function MediaAttachments({
           <p>結果未確定の画像があります。別の画像を送る前に確認してください。</p>
           <Button
             disabled={disabled || busy || pending.version !== draft.version}
-            onClick={() => void run((signal) => send(pending, signal))}
+            onClick={() =>
+              void run(async (signal) => {
+                await send(pending, signal);
+              })
+            }
           >
             同じ画像の保存を確認・再送
           </Button>
@@ -304,4 +371,4 @@ export default function MediaAttachments({
       </div>
     </section>
   );
-}
+});

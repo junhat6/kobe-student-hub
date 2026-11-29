@@ -1,6 +1,20 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Annotation, Compartment, EditorSelection, EditorState } from '@codemirror/state';
-import { EditorView, keymap, placeholder as placeholderText } from '@codemirror/view';
+import {
+  Annotation,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  keymap,
+  placeholder as placeholderText,
+  WidgetType,
+} from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { textareaText } from './markdown-format';
@@ -17,7 +31,58 @@ export interface BodyEditorHandle {
   /** Current editor text (line breaks are LF). */
   text(): string | null;
   select(start: number, end: number): void;
+  /** Shows an uploading icon at `at` without touching the Markdown; returns its token (#351). */
+  markUpload(at: number): number;
+  /** Removes the icon and returns where it ended up after the edits made meanwhile. */
+  takeUpload(token: number): number | null;
 }
+
+/**
+ * A pasted or dropped image is saved before its line is written, so the saved Markdown never holds
+ * a placeholder; the icon is a decoration that follows the text edited around it (#351).
+ */
+const addUpload = StateEffect.define<{ token: number; at: number }>();
+const dropUpload = StateEffect.define<number>();
+class UploadWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const icon = document.createElement('span');
+    icon.className = 'editor-upload-pending';
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', '画像を保存中');
+    return icon;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+const uploads = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(set, tr) {
+    let next = set.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(addUpload))
+        next = next.update({
+          add: [
+            Decoration.widget({
+              widget: new UploadWidget(),
+              side: 1,
+              token: effect.value.token,
+            }).range(effect.value.at),
+          ],
+        });
+      else if (effect.is(dropUpload)) {
+        const token = effect.value;
+        next = next.update({ filter: (_from, _to, value) => value.spec.token !== token });
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+const filesOf = (list: FileList | null | undefined) => (list ? Array.from(list) : []);
 
 /** Parent-driven replacements: mirrored into the editor but never reported back as user input. */
 const external = Annotation.define<boolean>();
@@ -58,6 +123,11 @@ const BodyEditor = forwardRef<
     onCompositionEnd(): void;
     /** Returns true when the paste was handled (an embed line was inserted). */
     onPaste(text: string): boolean;
+    /**
+     * Files pasted or dropped at `at`. Returns true when they were taken (uploaded or refused with
+     * a reason); a paste of only text never reaches here.
+     */
+    onFiles?(files: File[], at: number): boolean;
     /** Ctrl/Cmd+B. */
     onBold(): void;
   }
@@ -67,12 +137,14 @@ const BodyEditor = forwardRef<
   const callbacks = useRef(props);
   callbacks.current = props;
   const editable = useRef(new Compartment());
+  const uploadToken = useRef(0);
 
   useLayoutEffect(() => {
     const state = EditorState.create({
       doc: textareaText(props.value),
       extensions: [
         history(),
+        uploads,
         // markdown() brings markdownKeymap: Enter continues a list/quote item and clears an empty
         // one, Backspace removes the markup (C25 acceptance 2).
         markdown(),
@@ -111,11 +183,30 @@ const BodyEditor = forwardRef<
           },
           paste: (event, v) => {
             if (v.composing) return false;
+            // A screenshot or a copied image file arrives as files; text keeps the old path.
+            const files = filesOf(event.clipboardData?.files);
+            if (files.length && callbacks.current.onFiles) {
+              // A selection is kept; the image goes on its own line after it.
+              if (callbacks.current.onFiles(files, v.state.selection.main.to)) {
+                event.preventDefault();
+                return true;
+              }
+              return false;
+            }
             const handled = callbacks.current.onPaste(
               event.clipboardData?.getData('text/plain') ?? '',
             );
             if (handled) event.preventDefault();
             return handled;
+          },
+          // Without this, CodeMirror reads a dropped file as text into the body.
+          drop: (event, v) => {
+            const files = filesOf(event.dataTransfer?.files);
+            if (!files.length || !callbacks.current.onFiles || v.state.readOnly) return false;
+            event.preventDefault();
+            const at = v.posAtCoords({ x: event.clientX, y: event.clientY }) ?? v.state.doc.length;
+            callbacks.current.onFiles(files, at);
+            return true;
           },
         }),
         EditorView.updateListener.of((update) => {
@@ -174,6 +265,31 @@ const BodyEditor = forwardRef<
           selection: EditorSelection.single(start, end),
           scrollIntoView: true,
         });
+      },
+      markUpload(at) {
+        const token = ++uploadToken.current;
+        const current = view.current;
+        if (current)
+          current.dispatch({
+            effects: addUpload.of({
+              token,
+              at: Math.min(Math.max(at, 0), current.state.doc.length),
+            }),
+          });
+        return token;
+      },
+      takeUpload(token) {
+        const current = view.current;
+        if (!current) return null;
+        let found: number | null = null;
+        current.state.field(uploads).between(0, current.state.doc.length, (from, _to, value) => {
+          if (value.spec.token === token) {
+            found = from;
+            return false;
+          }
+        });
+        current.dispatch({ effects: dropUpload.of(token) });
+        return found;
       },
     }),
     [],
