@@ -215,9 +215,9 @@
         "4. カードの画像は読者のブラウザが外部から読まず、同じオリジンの /api/link-preview/image/ から先頭バイトを確かめた PNG・JPEG・GIF・WebP だけを sandbox の CSP つきで返す",
         "5. 本番で、公開記事のリンクカードと記法が表示されることを確かめた"
       ],
-      "status": "unverified",
-      "evidence": "",
-      "production": "pending"
+      "status": "pass",
+      "evidence": "1〜4：tests/zenn-markdown.test.tsx・tests/link-preview.test.ts（PR #364）。R2 の独立検証 #365 が 2 回目で合格（1 回目の指摘 3 件と軽微 2 件は修正済み）。5：r2026.11.29.2 の本番で /api/link-preview が公開本文に無い URL・127.0.0.1・localhost..・169.254.169.254・自サイトに 204、余分なパラメータに 400、POST に 405、画像経路は sandbox CSP・nosniff、配信中の MarkdownRenderer に link-card・msg-details・code-filename がある。本番の公開記事にはまだ URL だけの行・新しい記法が無いので、見た目はローカル（editor:preview と記事画面）の撮影で確かめた（コーディネーター判断）。",
+      "production": "r2026.11.29.2（700cb64）"
     },
     {
       "id": "G14",
