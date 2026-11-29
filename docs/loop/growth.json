@@ -46,9 +46,9 @@
         "4. 情報の扱い（/guide#privacy）に送る項目・送り先・止め方が書かれ、最終更新の日付が改定日になっている",
         "5. 本番 release の後、Analytics Engine の ksh_usage に直近 24 時間の view 行が 1 行以上ある（measure の SQL で確かめる）"
       ],
-      "status": "unverified",
-      "evidence": "main に実装（2026-11-28）。R2 の独立検証と本番 release 待ち。",
-      "production": "closed"
+      "status": "pass",
+      "evidence": "main に実装（2026-11-28）。1〜4 はテストと情報の扱いの改定、5 は本番の ksh_usage に直近 24 時間の view 17 行（growth-log https://github.com/junhat6/kobe-student-hub/issues/324#issuecomment-7263785498）。",
+      "production": "open"
     },
     {
       "id": "G02",
