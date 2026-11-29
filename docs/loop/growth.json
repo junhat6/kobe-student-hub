@@ -233,8 +233,8 @@
         "6. 本番に出て、本番の記事でコメント・ベルの印・削除が動く（確かめに使ったコメントは消す）"
       ],
       "status": "unverified",
-      "evidence": "",
-      "production": "pending"
+      "evidence": "1〜5：tests/comments.test.ts・tests/comments-independent.test.ts・tests/auth-guard-inventory.test.ts・tests/ordinary-comments-browser.spec.ts（PR #366、main cae9f5c、migration 0059）。R2 独立検証 #367 が 2 回目で合格（1 回目の指摘：書き手の隠す→戻すで通報の数え直し・200 件の表示上限・双方向マーク、を b2ae26c で修正）。6：r2026.11.29.3 以降の本番で、公開記事の GET /api/comments/article/<id> が 200（空の一覧）、存在しない記事が 404、Origin なしの POST /api/private/comments が 401（2026-11-29 finish run-352）。ログインしてのコメント・ベルの印・削除は未確認（オーナーのログインが要る。#247 と同じ枠）。",
+      "production": "r2026.11.29.3"
     },
     {
       "id": "G15",
