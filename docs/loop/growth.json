@@ -297,7 +297,7 @@
         "6. 本番に出て、/questions と質問のページが開ける"
       ],
       "status": "unverified",
-      "evidence": "1〜5：tests/questions.test.ts（14 件）・tests/agent-mcp.test.ts（Q&A 3 件）・tests/search.test.ts（質問 1 件）・tests/auth-guard-inventory.test.ts・tests/ordinary-qa-browser.spec.ts（desktop・mobile・axe）。R2 独立検証と本番は未。",
+      "evidence": "1〜5：tests/questions.test.ts（15 件）・tests/agent-mcp.test.ts（Q&A 3 件）・tests/search.test.ts（質問 1 件）・tests/auth-guard-inventory.test.ts・tests/ordinary-qa-browser.spec.ts（desktop・mobile、axe 0 件）。PR #378（main 8459dbe、migration 0061）。R2 独立検証 #379：1 回目は PASS 条件つき（低：隠れた回答の票の取り消しが 404 に見える → a4d498a で修正）、2 回目は PASS。6 は本番 release 待ち。",
       "production": "pending"
     }
   ],
