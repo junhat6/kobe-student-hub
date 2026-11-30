@@ -35,6 +35,8 @@ import type { ProjectDraft } from '../../src/project-types';
 import { ProjectStore } from '../projects';
 import { readPublicStudent } from '../public-students-http';
 
+const MCP_SEMANTIC_BUDGET_MS = 800;
+
 /**
  * AI agent connection boundary: OAuth 2.1 authorization server metadata and endpoints,
  * the MCP endpoint (Streamable HTTP, JSON responses only), and the student's connection list.
@@ -876,7 +878,10 @@ export function createAgentHandler(
         const query = normalizeSearchQuery(a.query);
         if (keys.length !== 1 || keys[0] !== 'query' || query === null)
           throw new InvalidParams('query に1〜100文字の探したいことを渡してください。');
-        const found = await searchPublic(db, origin, options.search ?? {}, query);
+        // MCP は読み直さないので、意味検索を画面より長く待つ（初回の埋め込みは 250〜400ms かかる）。
+        const found = await searchPublic(db, origin, options.search ?? {}, query, {
+          budgetMs: MCP_SEMANTIC_BUDGET_MS,
+        });
         const articleItems = found.articles.map((c) => ({
           id: c.entry.id,
           title: c.entry.title,

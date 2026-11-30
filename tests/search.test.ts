@@ -3,7 +3,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from './helpers/worker-modules';
 import { applyFixtureMigrations } from './helpers/migrations';
 import type { PublicSearchResult } from '../src/types';
-import { fuseRanks, normalizeSearchQuery } from '../worker/search';
+import { fuseRanks, keywordParts, normalizeSearchQuery } from '../worker/search';
 
 // 2026-11-29 意味検索：公開中の記事・作品だけが索引に入り、非公開・削除で消え、意味検索が落ちても返ること。
 const O = 'https://app.example.invalid';
@@ -276,6 +276,14 @@ describe('helpers', () => {
   it('normalizes width and spacing', () => {
     expect(normalizeSearchQuery('  ＤＯＣＫＥＲ　環境 ')).toBe('docker 環境');
     expect(normalizeSearchQuery('\u0000')).toBeNull();
+  });
+  it('splits unspaced sentences into kanji and katakana runs of 3 or more', () => {
+    expect(keywordParts('環境構築でハマった')).toEqual(['環境構築']);
+    expect(keywordParts('インターンの体験談')).toEqual(['インターン', '体験談']);
+    expect(keywordParts('あっさりした麺が食べたい')).toEqual([]);
+    expect(keywordParts('docker')).toEqual([]);
+    expect(keywordParts('next.js w1-abc-def')).toEqual([]);
+    expect(keywordParts('wslの環境構築 docker')).toEqual(['環境構築']);
   });
   it('fuses rankings so items found by both lead', () => {
     const a = { kind: 'article' as const, id: '1' };

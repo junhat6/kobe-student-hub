@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { createPublicDiscoveryClient } from '../editor/public-discovery-client';
 import { createPublicWorksClient } from '../editor/public-works-client';
 import { createPublicSearchClient } from '../editor/public-search-client';
+import type { PublicSearchResult } from '../types';
 import PublicArticleCard from '../editor/PublicArticleCard';
 import PublicProjectCard from '../editor/PublicProjectCard';
 import Icon from '../shared/Icon';
@@ -12,6 +13,7 @@ import './search.css';
 import EmptySprout from '../shared/EmptySprout';
 import LoadingSkeleton from '../shared/LoadingSkeleton';
 
+const SEMANTIC_RETRY_MS = 900;
 const normalized = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ja');
 const matches = (query: string, texts: string[]) =>
   !query || texts.some((text) => normalized(text).includes(query));
@@ -47,7 +49,32 @@ export default function Search() {
       searchText ? searchClient.search(searchText, signal) : Promise.resolve(null),
     [searchClient, searchText],
   );
-  const searchRead = usePublicRead('search:' + searchText, readSearch);
+  const firstSearch = usePublicRead('search:' + searchText, readSearch);
+  // 意味検索が間に合わなかった初回は、サーバーが裏で意味検索を終えてキャッシュする。少し待って1回だけ読み直し、
+  // 意味の結果が入ったら差し替える（初めての問い合わせでも意味で引けるように。2026-11-30 G16）。
+  const [upgraded, setUpgraded] = useState<{ text: string; value: PublicSearchResult } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!searchText || firstSearch.value?.semantic !== false) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchClient
+        .search(searchText, controller.signal)
+        .then((value) => {
+          if (value.semantic) setUpgraded({ text: searchText, value });
+        })
+        .catch(() => {});
+    }, SEMANTIC_RETRY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchClient, searchText, firstSearch.value]);
+  const searchRead =
+    upgraded?.text === searchText && firstSearch.value
+      ? { ...firstSearch, value: upgraded.value }
+      : firstSearch;
   const searching = Boolean(searchText);
   const articleState = searching
     ? {

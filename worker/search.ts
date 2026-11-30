@@ -17,15 +17,22 @@ import type { PublicSearchResult } from '../src/types';
 
 export const SEARCH_MODEL = '@cf/baai/bge-m3';
 export const SEARCH_DIMENSIONS = 1024;
-/** 意味検索に待つ上限。これを超えたらキーワードの結果だけを返す（p95 300ms の目標から逆算）。 */
-export const SEMANTIC_BUDGET_MS = 220;
+/**
+ * 意味検索に待つ上限。これを超えたらキーワードの結果だけを返す（p95 300ms の目標から逆算）。
+ * 2026-11-30 の本番計測で、キャッシュの無い初回は埋め込み＋問い合わせが 220ms に一度も間に合わなかった
+ * （初回 20 回とも keyword のみ）。間に合わない初回は画面が少し後に読み直して意味の結果を受け取るので
+ * （src/community/Search.tsx）、ここではキャッシュに当たる分だけを待つ 150ms にする。
+ */
+export const SEMANTIC_BUDGET_MS = 150;
 /**
  * bge-m3 の cosine 類似度は関係の有無で差が小さい（2026-11-29 の較正：関係あり 0.54〜0.58、
  * 関係なし 0.26〜0.46、無関係な問い合わせの最上位 0.34）。そこで「下限 0.45 以上」かつ
- * 「最上位から 0.05 以内」だけを残す。件数が少なくても無関係なものを並べないため。
+ * 「最上位から WINDOW 以内」だけを残す。件数が少なくても無関係なものを並べないため。
+ * 2026-11-30 の本番の較正で 0.05 → 0.08：「あっさりした麺が食べたい」の麺の記事は 0.59〜0.51 に並び、
+ * 0.05 では上の 2 件しか残らなかった（無関係な記事は 0.46 以下）。
  */
 export const SEMANTIC_MIN_SCORE = 0.45;
-export const SEMANTIC_WINDOW = 0.05;
+export const SEMANTIC_WINDOW = 0.08;
 const SEMANTIC_TOP_K = 20;
 const KEYWORD_LIMIT = 40;
 const RESULT_LIMIT = 20;
@@ -62,10 +69,29 @@ export function hitFromVectorId(value: string): SearchHit | null {
   return kind && UUID.test(id) ? { kind, id } : null;
 }
 
+/**
+ * 空白の無い文（「環境構築でハマった」）は語全体では索引に当たらない。語全体で当たらないときに限って、漢字・カタカナの
+ * ひと続きのうち 3 文字以上のもの（「環境構築」）を、弱い別の順位として足す。
+ * ひらがなは助詞・活用で切れ目が決まらないので使わない（意味検索に任せる）。英字は分かち書きされるので使わない。
+ */
+export function keywordParts(query: string): string[] {
+  const terms = new Set(query.split(' ').filter(Boolean));
+  const parts = new Set<string>();
+  for (const term of terms) {
+    for (const run of term.match(/[\p{Script=Han}々]+|[\p{Script=Katakana}ー]+/gu) ?? [])
+      if (Array.from(run).length >= 3 && !terms.has(run)) parts.add(run);
+  }
+  return [...parts].slice(0, 5);
+}
+
 /** キーワード：FTS5 の公開分の索引と、投稿者名の一致。D1 への往復は1回（batch）。 */
-export async function keywordHits(db: D1Database, query: string): Promise<SearchHit[]> {
+export async function keywordHits(
+  db: D1Database,
+  query: string,
+): Promise<{ exact: SearchHit[]; parts: SearchHit[] }> {
   const terms = [...new Set(query.split(' ').filter(Boolean))].slice(0, 5);
-  if (!terms.length) return [];
+  if (!terms.length) return { exact: [], parts: [] };
+  const parts = keywordParts(query);
   const long = terms.filter((term) => Array.from(term).length >= 3);
   const short = terms.filter((term) => Array.from(term).length < 3);
   const shortSql = short
@@ -89,10 +115,24 @@ export async function keywordHits(db: D1Database, query: string): Promise<Search
        UNION ALL SELECT d.kind,d.item_id FROM search_documents d JOIN project_publications r ON d.kind='project' AND r.id=d.item_id JOIN public_profiles p ON p.id=r.public_profile_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0 LIMIT 20`,
     )
     .bind(query, query);
-  const [matched, authored] = await db.batch<{ kind: SearchKind; item_id: string }>([text, author]);
+  const partial = db
+    .prepare(
+      `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE search_text MATCH ? ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
+    )
+    .bind(parts.map((part) => '"' + part.replaceAll('"', '""') + '"').join(' OR '));
+  const [matched, authored, pieces] = await db.batch<{ kind: SearchKind; item_id: string }>(
+    parts.length ? [text, author, partial] : [text, author],
+  );
+  return {
+    exact: toHits([...matched.results, ...authored.results]),
+    parts: toHits(pieces?.results ?? []),
+  };
+}
+
+function toHits(rows: readonly { kind: SearchKind; item_id: string }[]): SearchHit[] {
   const seen = new Set<string>();
   const hits: SearchHit[] = [];
-  for (const row of [...matched.results, ...authored.results]) {
+  for (const row of rows) {
     const hit = { kind: row.kind, id: row.item_id };
     if ((hit.kind !== 'article' && hit.kind !== 'project') || !UUID.test(hit.id)) continue;
     const key = vectorId(hit);
@@ -230,7 +270,10 @@ export async function searchPublic(
     keywordHits(db, query),
     withinBudget(semantic, options.budgetMs ?? SEMANTIC_BUDGET_MS),
   ]);
-  const ranked = fuseRanks(meaning ? [keyword, meaning] : [keyword]);
+  // 語全体の一致・意味を混ぜる。語全体で何も当たらないときだけ、語の一部の一致を弱い3つ目の順位として足す
+  // （当たっているのに一部でも引くと、関係の薄いものが増える）。意味と重なったものが上に来る。
+  const parts = keyword.exact.length ? [] : keyword.parts;
+  const ranked = fuseRanks([keyword.exact, meaning ?? [], parts].filter((list) => list.length));
   const articleIds = ranked.filter((hit) => hit.kind === 'article').map((hit) => hit.id);
   const projectIds = ranked.filter((hit) => hit.kind === 'project').map((hit) => hit.id);
   const [articles, projects] = await Promise.all([
