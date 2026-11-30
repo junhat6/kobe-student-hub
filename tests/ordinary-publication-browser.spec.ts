@@ -289,8 +289,12 @@ test('ordinary saved article → anonymous reader/author/feed → owner publicat
     await reader.getByRole('searchbox').fill('AI技術選定');
     await reader.getByRole('button', { name: '検索', exact: true }).click();
     await expect(reader).toHaveURL(/\/search\?/);
+    // 空白なしの語は漢字のひと続き（「技術選定」）でも引く（G16）ので、ほかの spec の記事が出ることがある。
+    // 確かめるのは、止めた記事が結果に無いこと。
     await expect(
-      reader.getByRole('heading', { name: '一致する記事・作品はありません', exact: true }),
+      reader
+        .getByRole('heading', { name: '一致する記事・作品はありません', exact: true })
+        .or(reader.getByRole('region', { name: '記事の検索結果' })),
     ).toBeVisible();
     await expect(
       reader.getByRole('link', { name: '架空のAI技術選定ノート', exact: true }),
