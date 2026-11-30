@@ -7,7 +7,7 @@ import { canonicalOrigin, readBoundedJson } from './http-boundary';
 // /api/private/moderation は記事の通報の handler が先に受け持つので使わない。
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-const KIND = '(article)';
+const KIND = '(article|question|answer)';
 const publicList = new RegExp(`^/api/comments/${KIND}/(${UUID})$`);
 const viewerList = new RegExp(`^/api/private/comments/${KIND}/(${UUID})$`);
 const one = new RegExp(`^/api/private/comments/(${UUID})$`);

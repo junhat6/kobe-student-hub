@@ -193,6 +193,17 @@ const paths = {
       <path d="M8 10.5V17M8 7.5v.01M12 17v-6.5M12 13.5c0-2 1.2-3 2.5-3s2.5.8 2.5 3V17" />
     </>
   ),
+  // Q&A (DECISIONS 2026-11-30): a question in a bubble, and the up/down vote chevrons Stack Overflow
+  // and Apache Answer use beside an answer.
+  question: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6" />
+      <path d="M12 17.2v.01" />
+    </>
+  ),
+  voteUp: <path d="M6 15l6-6 6 6" />,
+  voteDown: <path d="M6 9l6 6 6-6" />,
 } as const;
 export type IconName = keyof typeof paths;
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

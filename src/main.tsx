@@ -40,6 +40,7 @@ import {
   OrdinaryDrafts,
   OrdinaryProjects,
 } from './shell/route-modules';
+import { isQaRoute } from './qa/routes';
 const Registration = React.lazy(() => import('./account/Registration'));
 const ModerationPage = React.lazy(() => import('./account/ModerationPage'));
 const ServiceInfo = React.lazy(() => import('./account/ServiceInfo'));
@@ -106,6 +107,7 @@ function App() {
   const communityPath =
     authoringUiEnabled &&
     (['/', '/search', '/works'].includes(location.pathname) ||
+      isQaRoute(location.pathname) ||
       /^\/(?:articles|projects)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
         location.pathname,
       ) ||

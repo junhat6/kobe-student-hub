@@ -285,3 +285,28 @@
     margin-left: 32px;
   }
 }
+/* Q&A の回答の下に置く小さいコメント欄（DECISIONS 2026-11-30）。 */
+.comments--compact {
+  margin: 12px 0 0;
+}
+.comments--compact .comments-heading {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--ink-muted, #636d79);
+}
+.comment-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-strong, #1659c7);
+  font-weight: 700;
+  cursor: pointer;
+}
+.comment-open:hover {
+  background: var(--accent-soft, #eaf2ff);
+}

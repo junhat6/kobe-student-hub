@@ -38,20 +38,35 @@ const LIST_LIMIT = 200;
 const NOTICE_LIMIT = 20;
 const QUEUE_LIMIT = 30;
 
+/** 公開中の質問（別名 q）。worker/questions.ts の公開の読み取りと同じ条件（書き手の公開プロフィールつき）。 */
+const publicQuestionBounds = `q.status='published' AND length(trim(q.title))>0 AND length(trim(q.body))>0 AND q.public_profile_id IS NOT NULL`;
 interface Target {
-  /** 公開中の対象（target_id・title）。one なら `?` 1つで1件に絞る。中の別名は c・p・publication。 */
+  /** 公開中の対象（target_id・title・link_id＝画面で開く対象）。one なら `?` 1つで1件に絞る。中の別名は c・p・publication。 */
   publicSql(one: boolean): string;
   /** `?`（アカウント ID）が書き手の対象（target_id）。 */
   ownedSql: string;
-  /** 公開かどうかを問わない題（運営画面用、target_id・title）。 */
+  /** 公開かどうかを問わない題（運営画面用、target_id・title・link_id）。 */
   titleSql: string;
 }
 const TARGETS: Record<CommentTargetKind, Target> = {
   article: {
     publicSql: (one) =>
-      `SELECT c.id target_id,SUBSTR(c.title,1,200) title FROM content c JOIN article_publications publication ON publication.content_id=c.id AND publication.public_profile_id=c.author_id JOIN public_profiles p ON p.id=c.author_id WHERE ${one ? 'c.id=? AND ' : ''}${publicArticleSqlBounds}`,
+      `SELECT c.id target_id,SUBSTR(c.title,1,200) title,c.id link_id FROM content c JOIN article_publications publication ON publication.content_id=c.id AND publication.public_profile_id=c.author_id JOIN public_profiles p ON p.id=c.author_id WHERE ${one ? 'c.id=? AND ' : ''}${publicArticleSqlBounds}`,
     ownedSql: `SELECT content_id target_id FROM article_publications WHERE owner_account_id=?`,
-    titleSql: `SELECT id target_id,SUBSTR(title,1,200) title FROM content WHERE kind='article'`,
+    titleSql: `SELECT id target_id,SUBSTR(title,1,200) title,id link_id FROM content WHERE kind='article'`,
+  },
+  // Q&A（DECISIONS 2026-11-30）：公開中の質問と、公開中の質問についた公開中の回答。link_id は画面で開く質問。
+  question: {
+    publicSql: (one) =>
+      `SELECT q.id target_id,SUBSTR(q.title,1,200) title,q.id link_id FROM questions q WHERE ${one ? 'q.id=? AND ' : ''}${publicQuestionBounds}`,
+    ownedSql: `SELECT id target_id FROM questions WHERE owner_account_id=?`,
+    titleSql: `SELECT id target_id,SUBSTR(title,1,200) title,id link_id FROM questions`,
+  },
+  answer: {
+    publicSql: (one) =>
+      `SELECT x.id target_id,SUBSTR(q.title,1,200) title,q.id link_id FROM answers x JOIN questions q ON q.id=x.question_id WHERE ${one ? 'x.id=? AND ' : ''}x.status='published' AND ${publicQuestionBounds}`,
+    ownedSql: `SELECT id target_id FROM answers WHERE owner_account_id=?`,
+    titleSql: `SELECT x.id target_id,SUBSTR(q.title,1,200) title,q.id link_id FROM answers x JOIN questions q ON q.id=x.question_id`,
   },
 };
 const KINDS = Object.keys(TARGETS) as CommentTargetKind[];
@@ -68,9 +83,10 @@ const ownedTargetsCte = `owned_targets AS MATERIALIZED(${union((t) => t.ownedSql
 const titlesCte = `target_titles AS MATERIALIZED(${union((t) => t.titleSql)})`;
 
 /** コメントした人の公開プロフィール（別名 cp）。作者カードと同じ範囲で、ID が身元の値でないもの。 */
-const commenterProfile = `${publicProfileSqlBounds.replaceAll('p.', 'cp.')} AND NOT EXISTS(SELECT 1 FROM private_accounts identity WHERE identity.id=cp.id OR identity.google_subject=cp.id)`;
-const commentersCte = `commenters AS MATERIALIZED(SELECT cp.id author_id,cp.display_name,cp.department,cp.year_label,cp.initials FROM public_profiles cp WHERE ${commenterProfile})`;
-const commenterColumns = 'cp.author_id,cp.display_name,cp.department,cp.year_label,cp.initials';
+export const commenterProfile = `${publicProfileSqlBounds.replaceAll('p.', 'cp.')} AND NOT EXISTS(SELECT 1 FROM private_accounts identity WHERE identity.id=cp.id OR identity.google_subject=cp.id)`;
+export const commentersCte = `commenters AS MATERIALIZED(SELECT cp.id author_id,cp.display_name,cp.department,cp.year_label,cp.initials FROM public_profiles cp WHERE ${commenterProfile})`;
+export const commenterColumns =
+  'cp.author_id,cp.display_name,cp.department,cp.year_label,cp.initials';
 
 /**
  * 本文：改行は LF にそろえ、前後の空白を落とす。タブと改行以外の制御文字、孤立したサロゲート、
@@ -102,7 +118,7 @@ function plainObject(v: unknown, keys: string[], optional: string[] = []) {
   return v as Record<string, unknown>;
 }
 
-type ListRow = {
+export type ListRow = {
   id: string;
   parent_id: string | null;
   body: string;
@@ -116,7 +132,7 @@ type ListRow = {
 };
 const chars = (v: unknown, n: number): v is string =>
   typeof v === 'string' && Array.from(v).length <= n && !v.includes('\0');
-function author(r: ListRow): PublicCommentAuthor | null {
+export function author(r: ListRow): PublicCommentAuthor | null {
   if (
     !slug(r.author_id) ||
     !chars(r.display_name, 80) ||
@@ -466,7 +482,7 @@ export class CommentStore {
       if (!p) return null;
       const rows = await this.db
         .prepare(
-          `WITH ${publicTargetsCte}, ${ownedTargetsCte}, ${commentersCte} SELECT cm.id,cm.target_kind,cm.target_id,cm.created_at_ms,t.title,cp.display_name,CASE WHEN parent.author_account_id=? THEN 'reply' ELSE 'comment' END kind FROM comments cm JOIN public_targets t ON t.target_kind=cm.target_kind AND t.target_id=cm.target_id JOIN commenters cp ON cp.author_id=cm.public_profile_id LEFT JOIN comments parent ON parent.id=cm.parent_id WHERE cm.status='visible' AND cm.author_account_id<>? AND (EXISTS(SELECT 1 FROM owned_targets o WHERE o.target_kind=cm.target_kind AND o.target_id=cm.target_id) OR parent.author_account_id=?) AND cm.created_at_ms<=? AND ${live} ORDER BY cm.created_at_ms DESC,cm.id ASC LIMIT ${NOTICE_LIMIT}`,
+          `WITH ${publicTargetsCte}, ${ownedTargetsCte}, ${commentersCte} SELECT cm.id,cm.target_kind,cm.target_id,cm.created_at_ms,t.title,t.link_id,cp.display_name,CASE WHEN parent.author_account_id=? THEN 'reply' ELSE 'comment' END kind FROM comments cm JOIN public_targets t ON t.target_kind=cm.target_kind AND t.target_id=cm.target_id JOIN commenters cp ON cp.author_id=cm.public_profile_id LEFT JOIN comments parent ON parent.id=cm.parent_id WHERE cm.status='visible' AND cm.author_account_id<>? AND (EXISTS(SELECT 1 FROM owned_targets o WHERE o.target_kind=cm.target_kind AND o.target_id=cm.target_id) OR parent.author_account_id=?) AND cm.created_at_ms<=? AND ${live} ORDER BY cm.created_at_ms DESC,cm.id ASC LIMIT ${NOTICE_LIMIT}`,
         )
         .bind(
           ...KINDS.map(() => p.accountId),
@@ -482,6 +498,7 @@ export class CommentStore {
           target_id: string;
           created_at_ms: number;
           title: string | null;
+          link_id: string;
           display_name: string;
           kind: string;
         }>();
@@ -491,6 +508,7 @@ export class CommentStore {
           !uuid(r.id) ||
           !target(r.target_kind) ||
           !uuid(r.target_id) ||
+          !uuid(r.link_id) ||
           !moment(r.created_at_ms) ||
           !chars(r.title, 200) ||
           !chars(r.display_name, 80) ||
@@ -502,6 +520,7 @@ export class CommentStore {
           kind: r.kind,
           targetKind: r.target_kind as CommentTargetKind,
           targetId: r.target_id,
+          linkId: r.link_id,
           title: r.title,
           authorName: r.display_name,
           createdAt: r.created_at_ms,
@@ -527,7 +546,7 @@ export class CommentStore {
       if (!p) return null;
       const rows = await this.db
         .prepare(
-          `WITH ${titlesCte} SELECT cm.id,cm.target_kind,cm.target_id,tt.title,CASE WHEN cm.status='deleted' THEN (SELECT r.body FROM comment_reports r WHERE r.comment_id=cm.id ORDER BY r.created_at_ms DESC LIMIT 1) ELSE cm.body END body,cm.status,(SELECT COUNT(*) FROM comment_reports r WHERE r.comment_id=cm.id) report_count,(SELECT json_group_object(reason,n) FROM (SELECT r.reason,COUNT(*) n FROM comment_reports r WHERE r.comment_id=cm.id GROUP BY r.reason)) reasons,(SELECT MAX(r.created_at_ms) FROM comment_reports r WHERE r.comment_id=cm.id) latest FROM comments cm LEFT JOIN target_titles tt ON tt.target_kind=cm.target_kind AND tt.target_id=cm.target_id WHERE EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=cm.id) AND ${live} ORDER BY latest DESC,cm.id ASC LIMIT ${QUEUE_LIMIT}`,
+          `WITH ${titlesCte} SELECT cm.id,cm.target_kind,cm.target_id,tt.title,tt.link_id,CASE WHEN cm.status='deleted' THEN (SELECT r.body FROM comment_reports r WHERE r.comment_id=cm.id ORDER BY r.created_at_ms DESC LIMIT 1) ELSE cm.body END body,cm.status,(SELECT COUNT(*) FROM comment_reports r WHERE r.comment_id=cm.id) report_count,(SELECT json_group_object(reason,n) FROM (SELECT r.reason,COUNT(*) n FROM comment_reports r WHERE r.comment_id=cm.id GROUP BY r.reason)) reasons,(SELECT MAX(r.created_at_ms) FROM comment_reports r WHERE r.comment_id=cm.id) latest FROM comments cm LEFT JOIN target_titles tt ON tt.target_kind=cm.target_kind AND tt.target_id=cm.target_id WHERE EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=cm.id) AND ${live} ORDER BY latest DESC,cm.id ASC LIMIT ${QUEUE_LIMIT}`,
         )
         .bind(...bindings(p))
         .all<{
@@ -535,6 +554,7 @@ export class CommentStore {
           target_kind: string;
           target_id: string;
           title: string | null;
+          link_id: string | null;
           body: string | null;
           status: string;
           report_count: number;
@@ -576,6 +596,7 @@ export class CommentStore {
           id: r.id,
           targetKind: r.target_kind as CommentTargetKind,
           targetId: r.target_id,
+          linkId: uuid(r.link_id) ? r.link_id : r.target_id,
           title: typeof r.title === 'string' ? r.title.slice(0, 200) : '',
           body: r.body ?? '',
           status: r.status as CommentModerationCase['status'],

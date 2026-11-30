@@ -1,8 +1,13 @@
-// コメント（DECISIONS 2026-11-29）の公開 DTO と本人・運営の DTO。対象は種類＋ID で持ち、今は記事だけ。
-// Q&A を足すときは CommentTargetKind に値を足し、worker/comments.ts の TARGETS に同じ形の定義を足す。
+// コメント（DECISIONS 2026-11-29）の公開 DTO と本人・運営の DTO。対象は種類＋ID で持つ：記事と、Q&A の質問・回答
+// （DECISIONS 2026-11-30）。種類を足すときは CommentTargetKind に値を足し、worker/comments.ts の TARGETS に同じ形の定義を足す。
 
-export type CommentTargetKind = 'article';
-export const COMMENT_TARGET_KINDS: readonly CommentTargetKind[] = ['article'];
+export type CommentTargetKind = 'article' | 'question' | 'answer';
+export const COMMENT_TARGET_KINDS: readonly CommentTargetKind[] = ['article', 'question', 'answer'];
+export const isCommentTargetKind = (v: unknown): v is CommentTargetKind =>
+  v === 'article' || v === 'question' || v === 'answer';
+/** 印・運営画面から開くページ。回答へのコメントは、その質問のページ。 */
+export const commentTargetPath = (kind: CommentTargetKind, linkId: string) =>
+  (kind === 'article' ? '/articles/' : '/questions/') + linkId;
 
 /** 本文の上限（文字）。表の CHECK と同じ。 */
 export const COMMENT_MAX_CHARS = 1000;
@@ -52,6 +57,8 @@ export interface CommentNotice {
   kind: 'comment' | 'reply';
   targetKind: CommentTargetKind;
   targetId: string;
+  /** 開くページの対象（記事・質問）。回答へのコメントなら、その質問。 */
+  linkId: string;
   title: string;
   authorName: string;
   createdAt: number;
@@ -65,6 +72,7 @@ export interface CommentModerationCase {
   id: string;
   targetKind: CommentTargetKind;
   targetId: string;
+  linkId: string;
   title: string;
   body: string;
   status: CommentModerationStatus | 'deleted';

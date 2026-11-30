@@ -8,6 +8,8 @@ PRDの「記事・作品から学生の知識・経験・活動に出会う」�
 
 記法の参考: [zenn-dev/zenn-editor](https://github.com/zenn-dev/zenn-editor)（MIT）の `packages/zenn-markdown-html`（`:::message`・`:::details`・コードのファイル名・URL 1 行のリンクカードの書き方）。2026-11-29参照、対象commit `2aca3e7425f3b34edd21282d7db37a0a0821fc00`。書き方を合わせただけで、コード・スタイル・画像は写していない（`src/shared/zenn-containers.ts`）。
 
+Q&A の設計の参考: [apache/answer](https://github.com/apache/answer)（Apache-2.0）。質問・回答・質問者が選ぶベストアンサー（1つ、選び直せる）・回答への 1 人 1 票の上下・タグという形と、一覧（左に回答数・解決済みの印）と詳細（回答の左に投票）の並びを合わせた。2026-11-30参照、対象commit `9e6ca4a01d2462491323dbe04cd14ec34303e503`。コード・スタイル・画像・文言は写していない（`migrations/0061_questions.sql`・`worker/questions.ts`・`src/qa/`）。
+
 ## 色と文字
 
 | 役割 | 値 | 用途 |

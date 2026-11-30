@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "purpose": "hub の操作ごとに、公式 MCP（/api/mcp）でできるか・足してよいか・人だけかを決めた対応表（MCP 対応表）。公式 MCP 以外の経路（ブラウザ操作・画面の手作業・直接の API・リモート D1）で hub を操作した出来事は、ここの操作 ID で記録され（scripts/loop/mcp-gap.mjs）、class に従って改善の待ち行列に乗る。仕組みは LOOPS.md §7「MCP 育成の流れ」。",
   "classes": {
     "mcp": "MCP にある（tool に名前。1つの操作を複数のツールで担うときは名前の配列）。別経路で行われたら『MCP にあるのに使われなかった』＝接続・説明・ツールの使い勝手の問題として loop:garden に積む",
@@ -20,10 +20,19 @@
       "id": "article.list",
       "label": "公開記事・作品の新着と検索を読む",
       "class": "mcp",
-      "tool": ["list_recent_articles", "search_public"],
+      "tool": [
+        "list_recent_articles",
+        "search_public"
+      ],
       "basis": "search_public は /api/search と同じハイブリッド検索で、公開 DTO のカードだけを返す読み取り（2026-11-29）",
-      "api": ["GET /api/articles", "GET /api/search"],
-      "pages": ["/", "/search"]
+      "api": [
+        "GET /api/articles",
+        "GET /api/search"
+      ],
+      "pages": [
+        "/",
+        "/search"
+      ]
     },
     {
       "id": "article.read",
@@ -228,6 +237,109 @@
       ]
     },
     {
+      "id": "qa.read",
+      "label": "Q&A の質問と回答を読む",
+      "class": "mcp",
+      "tool": "get_question",
+      "basis": "DECISIONS 2026-11-30「Q&A」：公開中の質問・回答は誰でも読める。search_public にも質問が入る",
+      "api": [
+        "GET /api/questions"
+      ],
+      "pages": [
+        "/questions",
+        "/questions/:id"
+      ]
+    },
+    {
+      "id": "qa.question-draft",
+      "label": "Q&A の質問の下書きを作る",
+      "class": "mcp",
+      "tool": "create_question_draft",
+      "basis": "DECISIONS 2026-11-30「Q&A」：下書きは非公開。初めての公開は本人がアプリで押す",
+      "api": [
+        "POST /api/private/questions"
+      ],
+      "pages": [
+        "/questions/new"
+      ]
+    },
+    {
+      "id": "qa.answer-draft",
+      "label": "Q&A の回答の下書きを作る",
+      "class": "mcp",
+      "tool": "create_answer_draft",
+      "basis": "DECISIONS 2026-11-30「Q&A」：1つの質問に1人1つ。下書きは非公開",
+      "api": [
+        "POST /api/private/questions/:id/answers"
+      ]
+    },
+    {
+      "id": "qa.own",
+      "label": "自分の Q&A（下書き・公開中）を読む・直す・消す",
+      "class": "gap",
+      "basis": "DECISIONS 2026-11-30「Q&A」：本人の下書きを読む・直すのは MCP に足してよい（記事の get_my_draft・update_draft と同じ）。消すのは人だけ",
+      "api": [
+        "GET /api/private/qa",
+        "GET /api/private/questions/",
+        "PUT /api/private/questions/",
+        "DELETE /api/private/questions/",
+        "PUT /api/private/answers/",
+        "DELETE /api/private/answers/"
+      ],
+      "pages": [
+        "/questions/mine",
+        "/questions/:id/edit"
+      ]
+    },
+    {
+      "id": "qa.first-publish",
+      "label": "Q&A の質問・回答を初めて公開する",
+      "class": "human-only",
+      "basis": "AGENTS.md 恒久条件「初めての公開は人だけ」と同じ扱い（DECISIONS 2026-11-30「Q&A」）",
+      "api": [
+        "POST /api/private/questions/:id/publish",
+        "POST /api/private/answers/:id/publish"
+      ]
+    },
+    {
+      "id": "qa.vote-accept",
+      "label": "回答に投票する・ベストアンサーを選ぶ",
+      "class": "human-only",
+      "basis": "DECISIONS 2026-11-30「Q&A」：投票とベストアンサーは本人の判断で、他人の回答の評価として残る（いいね・コメントと同じく、エージェントが代わりに押す道を作らない）",
+      "api": [
+        "PUT /api/private/answers/:id/vote",
+        "PUT /api/private/questions/:id/accepted",
+        "GET /api/private/questions/:id/viewer"
+      ]
+    },
+    {
+      "id": "qa.report",
+      "label": "Q&A の質問・回答を通報する",
+      "class": "excluded",
+      "basis": "C21 acceptance 4「通報のツールは無く」（DECISIONS 2026-11-30「Q&A」）",
+      "api": [
+        "/api/private/qa-reports"
+      ]
+    },
+    {
+      "id": "qa.notices",
+      "label": "自分の質問への回答・ベストアンサーの知らせを読む",
+      "class": "gap",
+      "basis": "DECISIONS 2026-11-30「Q&A」：本人の知らせは本人だけが読む。読み取りは MCP に足してよい",
+      "api": [
+        "GET /api/private/qa-notices"
+      ]
+    },
+    {
+      "id": "operator.qa-moderation",
+      "label": "運営が Q&A の通報を見て隠す・戻す",
+      "class": "operator",
+      "basis": "DECISIONS 2026-11-30「Q&A」：運営の判断（コメントの運営と同じ）",
+      "api": [
+        "/api/private/qa-moderation"
+      ]
+    },
+    {
       "id": "report",
       "label": "記事・プロフィール・作品を通報する",
       "class": "excluded",
@@ -255,8 +367,12 @@
       "label": "自分のブックマークを読む・付ける・外す",
       "class": "gap",
       "basis": "本人専用の「あとで読む」を本人のエージェントに渡すだけ。数も一覧も他人には返さない",
-      "api": ["/api/private/bookmarks"],
-      "pages": ["/bookmarks"]
+      "api": [
+        "/api/private/bookmarks"
+      ],
+      "pages": [
+        "/bookmarks"
+      ]
     },
     {
       "id": "activity",

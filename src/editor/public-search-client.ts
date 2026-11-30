@@ -3,6 +3,7 @@ import { readAnonymousJson } from './anonymous-public-read';
 import { publicKeys } from './public-author-client';
 import { validPublicDiscovery } from './public-discovery-client';
 import { validPublicWorks } from './public-works-client';
+import { validQuestionCard } from '../qa/qa-client';
 
 export class PublicSearchClientError extends Error {
   constructor() {
@@ -13,8 +14,11 @@ export class PublicSearchClientError extends Error {
 
 function valid(value: unknown): value is PublicSearchResult {
   return (
-    publicKeys(value, ['articles', 'projects', 'semantic']) &&
+    publicKeys(value, ['articles', 'projects', 'questions', 'semantic']) &&
     typeof value.semantic === 'boolean' &&
+    Array.isArray(value.questions) &&
+    value.questions.length <= 20 &&
+    value.questions.every(validQuestionCard) &&
     validPublicDiscovery({ cards: value.articles }) &&
     validPublicWorks({ cards: value.projects })
   );

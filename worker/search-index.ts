@@ -52,19 +52,26 @@ function embeddingText(row: TextRow): string {
 
 async function publicText(db: D1Database, row: PendingRow): Promise<string | null> {
   const text =
-    row.kind === 'article'
+    row.kind === 'question'
       ? await db
           .prepare(
-            "SELECT title,summary,tags_json,body FROM content WHERE id=? AND kind='article' AND is_sample=0 AND status='published'",
+            "SELECT title,NULL summary,tags_json,body FROM questions WHERE id=? AND status='published' AND public_profile_id IS NOT NULL",
           )
           .bind(row.item_id)
           .first<TextRow>()
-      : await db
-          .prepare(
-            "SELECT title,NULL summary,NULL tags_json,description body FROM project_publications WHERE id=? AND status='published'",
-          )
-          .bind(row.item_id)
-          .first<TextRow>();
+      : row.kind === 'article'
+        ? await db
+            .prepare(
+              "SELECT title,summary,tags_json,body FROM content WHERE id=? AND kind='article' AND is_sample=0 AND status='published'",
+            )
+            .bind(row.item_id)
+            .first<TextRow>()
+        : await db
+            .prepare(
+              "SELECT title,NULL summary,NULL tags_json,description body FROM project_publications WHERE id=? AND status='published'",
+            )
+            .bind(row.item_id)
+            .first<TextRow>();
   if (!text) return null;
   const value = embeddingText(text);
   return value.trim() ? value : null;
@@ -76,10 +83,29 @@ export interface SearchSyncResult {
   pending: boolean;
 }
 
-/** 印の付いた行を消化する。binding が無い環境（preview・テスト）では何もしない。 */
+/**
+ * 印の付いた行を消化する。binding が無い環境（preview・テスト）では何もしない。
+ * 記事・作品（search_documents）と Q&A の質問（search_qa_documents、migration 0061）を順に見る。
+ */
 export async function syncSearchVectors(
   db: D1Database,
   bindings: SearchBindings,
+): Promise<SearchSyncResult> {
+  const total: SearchSyncResult = { embedded: 0, removed: 0, pending: false };
+  for (const table of TABLES) {
+    const one = await syncTable(db, bindings, table);
+    total.embedded += one.embedded;
+    total.removed += one.removed;
+    total.pending ||= one.pending;
+  }
+  return total;
+}
+const TABLES = ['search_documents', 'search_qa_documents'] as const;
+
+async function syncTable(
+  db: D1Database,
+  bindings: SearchBindings,
+  table: (typeof TABLES)[number],
 ): Promise<SearchSyncResult> {
   const result: SearchSyncResult = { embedded: 0, removed: 0, pending: false };
   const { AI: ai, SEARCH_INDEX: index } = bindings;
@@ -87,7 +113,7 @@ export async function syncSearchVectors(
 
   const removals = await db
     .prepare(
-      `SELECT doc,kind,item_id,revision,listed FROM search_documents WHERE listed=0 ORDER BY doc LIMIT ${REMOVE_BATCH}`,
+      `SELECT doc,kind,item_id,revision,listed FROM ${table} WHERE listed=0 ORDER BY doc LIMIT ${REMOVE_BATCH}`,
     )
     .all<PendingRow>();
   if (removals.results.length) {
@@ -97,7 +123,7 @@ export async function syncSearchVectors(
     await db.batch(
       removals.results.map((row) =>
         db
-          .prepare('DELETE FROM search_documents WHERE doc=? AND listed=0 AND revision=?')
+          .prepare(`DELETE FROM ${table} WHERE doc=? AND listed=0 AND revision=?`)
           .bind(row.doc, row.revision),
       ),
     );
@@ -106,7 +132,7 @@ export async function syncSearchVectors(
 
   const pending = await db
     .prepare(
-      `SELECT doc,kind,item_id,revision,listed FROM search_documents WHERE listed=1 AND (vector_revision IS NULL OR vector_revision<>revision) ORDER BY doc LIMIT ${EMBED_BATCH + 1}`,
+      `SELECT doc,kind,item_id,revision,listed FROM ${table} WHERE listed=1 AND (vector_revision IS NULL OR vector_revision<>revision) ORDER BY doc LIMIT ${EMBED_BATCH + 1}`,
     )
     .all<PendingRow>();
   result.pending = pending.results.length > EMBED_BATCH || removals.results.length === REMOVE_BATCH;
@@ -139,9 +165,7 @@ export async function syncSearchVectors(
   const marks = await db.batch(
     embedded.map(({ row }) =>
       db
-        .prepare(
-          'UPDATE search_documents SET vector_revision=? WHERE doc=? AND revision=? AND listed=1',
-        )
+        .prepare(`UPDATE ${table} SET vector_revision=? WHERE doc=? AND revision=? AND listed=1`)
         .bind(row.revision, row.doc, row.revision),
     ),
   );
@@ -152,7 +176,7 @@ export async function syncSearchVectors(
     const still = await db.batch<{ n: number }>(
       raced.map(({ row }) =>
         db
-          .prepare('SELECT COUNT(*) n FROM search_documents WHERE kind=? AND item_id=?')
+          .prepare(`SELECT COUNT(*) n FROM ${table} WHERE kind=? AND item_id=?`)
           .bind(row.kind, row.item_id),
       ),
     );

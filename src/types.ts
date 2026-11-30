@@ -75,6 +75,8 @@ export interface PublicDiscovery {
 export interface PublicSearchResult {
   articles: PublicDiscoveryCard[];
   projects: import('./project-types').PublicProjectDiscovery['cards'];
+  /** Q&A の公開中の質問（DECISIONS 2026-11-30）。 */
+  questions: import('./qa-types').PublicQuestionCard[];
   semantic: boolean;
 }
 

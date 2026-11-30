@@ -2,6 +2,7 @@ import AiDisclosureMark from '../shared/AiDisclosureMark';
 import { usePublicRead, ReadFailure, ReadMissing } from './public-read';
 import Projects from './Projects';
 import Search from './Search';
+import QaRoutes from '../qa/QaRoutes';
 import Home from './Home';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Button } from '@base-ui/react/button';
@@ -207,6 +208,7 @@ export default function Community() {
   const { pathname } = useLocation();
   const [kind, id, section] = pathname.split('/').slice(1);
   if (kind === 'search') return <Search />;
+  if (kind === 'questions') return <QaRoutes />;
   if (kind === 'projects' || kind === 'works') return <Projects />;
   return kind === 'articles' && id ? (
     <StudentArticle key={id} id={id} />

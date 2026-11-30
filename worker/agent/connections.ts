@@ -7,6 +7,12 @@ import {
 import { periodSql } from '../auth/student-participation';
 import { pkceChallenge } from '../auth/pkce';
 import { decodeProjectDraftRow } from '../projects';
+import {
+  QA_AGENT_DAILY,
+  QA_DRAFT_LIMIT,
+  type AnswerFields,
+  type QuestionFields,
+} from '../questions';
 import type { ProjectDraft, ProjectFields } from '../../src/project-types';
 
 /**
@@ -46,6 +52,13 @@ export interface AgentClient {
   clientName: string;
   redirectUris: string[];
 }
+export type QaAgentFailure =
+  | 'unauthorized'
+  | 'not_enrolled'
+  | 'draft_limit'
+  | 'not_found'
+  | 'already_answered'
+  | 'unavailable';
 export interface AgentAccess {
   tokenHash: string;
   grantId: string;
@@ -838,6 +851,111 @@ export class AgentConnectionStore {
     if (!state?.live) return { ok: false, reason: 'unauthorized' };
     if (!state.enrolled) return { ok: false, reason: 'not_enrolled' };
     return { ok: false, reason: 'daily_limit' };
+  }
+
+  /**
+   * Q&A（DECISIONS 2026-11-30）：本人の非公開の質問の下書き。「AI による生成」は「AI が生成」で始まる（本人が変えられる）。
+   * 有効な接続と在籍の期間を同じ文で確かめ、Q&A の下書きは1日10件（質問と回答の合計）・書きかけ30件まで。
+   */
+  async createQuestionDraft(
+    a: AgentAccess,
+    f: QuestionFields,
+  ): Promise<{ ok: true; id: string; title: string } | { ok: false; reason: QaAgentFailure }> {
+    try {
+      const now = this.now();
+      const row = await this.db
+        .prepare(
+          `INSERT INTO questions(id,owner_account_id,title,body,tags_json,ai_level,by_agent,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) SELECT ?,?,?,?,?,'generated',1,'draft',1,?,?,? WHERE ${liveAccess} AND ${periodSql}
+           AND (SELECT COUNT(*) FROM questions d WHERE d.owner_account_id=? AND d.status='draft')<${QA_DRAFT_LIMIT}
+           AND (SELECT COUNT(*) FROM questions d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)+(SELECT COUNT(*) FROM answers d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)<${QA_AGENT_DAILY}
+           RETURNING id,title`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          a.accountId,
+          f.title,
+          f.body,
+          JSON.stringify(f.tags),
+          now,
+          now,
+          now,
+          ...accessBindings(a, now),
+          ...periodBindings(a, now),
+          a.accountId,
+          a.accountId,
+          now - DAY_MS,
+          a.accountId,
+          now - DAY_MS,
+        )
+        .first<{ id: string; title: string }>();
+      if (row && uuid(row.id)) return { ok: true, id: row.id, title: row.title };
+      return { ok: false, reason: await this.qaFailure(a, now) };
+    } catch {
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /** Q&A：公開中の質問への、本人の非公開の回答の下書き（1つの質問に1人1つ）。 */
+  async createAnswerDraft(
+    a: AgentAccess,
+    questionId: unknown,
+    f: AnswerFields,
+  ): Promise<{ ok: true; id: string; questionId: string } | { ok: false; reason: QaAgentFailure }> {
+    if (!uuid(questionId)) return { ok: false, reason: 'not_found' };
+    try {
+      const now = this.now();
+      const row = await this.db
+        .prepare(
+          `INSERT INTO answers(id,question_id,owner_account_id,body,ai_level,by_agent,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) SELECT ?,q.id,?,?,'generated',1,'draft',1,?,?,? FROM questions q WHERE q.id=? AND q.status='published' AND q.public_profile_id IS NOT NULL AND length(trim(q.title))>0 AND length(trim(q.body))>0 AND ${liveAccess} AND ${periodSql}
+           AND NOT EXISTS(SELECT 1 FROM answers e WHERE e.question_id=q.id AND e.owner_account_id=? AND e.status<>'deleted')
+           AND (SELECT COUNT(*) FROM answers d WHERE d.owner_account_id=? AND d.status='draft')<${QA_DRAFT_LIMIT}
+           AND (SELECT COUNT(*) FROM questions d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)+(SELECT COUNT(*) FROM answers d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)<${QA_AGENT_DAILY}
+           RETURNING id,question_id`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          a.accountId,
+          f.body,
+          now,
+          now,
+          now,
+          questionId,
+          ...accessBindings(a, now),
+          ...periodBindings(a, now),
+          a.accountId,
+          a.accountId,
+          a.accountId,
+          now - DAY_MS,
+          a.accountId,
+          now - DAY_MS,
+        )
+        .first<{ id: string; question_id: string }>();
+      if (row && uuid(row.id) && uuid(row.question_id))
+        return { ok: true, id: row.id, questionId: row.question_id };
+      const state = await this.db
+        .prepare(
+          `SELECT EXISTS(SELECT 1 FROM questions q WHERE q.id=? AND q.status='published') open,EXISTS(SELECT 1 FROM answers e WHERE e.question_id=? AND e.owner_account_id=? AND e.status<>'deleted') answered`,
+        )
+        .bind(questionId, questionId, a.accountId)
+        .first<{ open: number; answered: number }>();
+      const failure = await this.qaFailure(a, now);
+      if (failure !== 'draft_limit') return { ok: false, reason: failure };
+      if (!state?.open) return { ok: false, reason: 'not_found' };
+      if (state.answered) return { ok: false, reason: 'already_answered' };
+      return { ok: false, reason: 'draft_limit' };
+    } catch {
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  private async qaFailure(a: AgentAccess, now: number): Promise<QaAgentFailure> {
+    const state = await this.db
+      .prepare(`SELECT ${liveAccess} live,${periodSql} enrolled`)
+      .bind(...accessBindings(a, now), ...periodBindings(a, now))
+      .first<{ live: number | null; enrolled: number | null }>();
+    if (!state?.live) return 'unauthorized';
+    if (!state.enrolled) return 'not_enrolled';
+    return 'draft_limit';
   }
 
   /** A new private project draft, marked as the agent's, within the daily limit. */

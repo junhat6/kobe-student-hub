@@ -567,14 +567,17 @@ describe('MCP tools as the connected student', () => {
     expect(init.json.result.protocolVersion).toBe('2025-06-18');
     const list = await rpc(c.access_token, 'tools/list');
     expect(list.json.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'create_answer_draft',
       'create_draft',
       'create_project_draft',
+      'create_question_draft',
       'get_article',
       'get_my_draft',
       'get_my_project_draft',
       'get_my_taste',
       'get_my_taste_materials',
       'get_project',
+      'get_question',
       'get_student',
       'get_writing_guide',
       'list_my_drafts',
@@ -2305,5 +2308,120 @@ describe('fixed-rule secret scan', () => {
     const start = Date.now();
     scanForSecrets('-'.repeat(200_000), ' '.repeat(200_000), '- '.repeat(100_000));
     expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
+// Q&A（DECISIONS 2026-11-30）：MCP は本人の非公開の下書きだけを作る。初めての公開は本人がアプリで押す。
+describe('Q&A drafts through MCP', () => {
+  const db = () => mf.getD1Database('DB');
+  let question: string;
+  beforeAll(async () => {
+    const d = await db();
+    question = crypto.randomUUID();
+    await d
+      .prepare(
+        "INSERT INTO questions(id,owner_account_id,title,body,tags_json,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) VALUES(?,'account-j','架空の公開中の質問','架空の本文','[\"WSL\"]','draft',1,?,?,?)",
+      )
+      .bind(question, NOW, NOW, NOW)
+      .run();
+    await d
+      .prepare(
+        "UPDATE questions SET status='published',public_profile_id='pub-j',published_at_ms=? WHERE id=?",
+      )
+      .bind(NOW, question)
+      .run();
+  });
+  it('reads a public question as public text with its source URL', async () => {
+    const c = await connect('k');
+    const r = await tool(c.access_token, 'get_question', {
+      id: ORIGIN + '/questions/' + question,
+    });
+    expect(r.isError).toBeUndefined();
+    expect(r.content[0].text).toContain('# 架空の公開中の質問');
+    expect(r.content[0].text).toContain(ORIGIN + '/questions/' + question);
+    expect(r.content[0].text).not.toContain('account-');
+    const missing = await tool(c.access_token, 'get_question', { id: crypto.randomUUID() });
+    expect(missing.isError).toBe(true);
+  });
+  it('creates private drafts marked as the agent’s, never published, one answer per person', async () => {
+    const c = await connect('k');
+    const q = await tool(c.access_token, 'create_question_draft', {
+      title: '架空の質問の下書き',
+      body: '試したこと',
+      tags: ['Docker'],
+    });
+    expect(q.isError).toBeUndefined();
+    const qid = q.structuredContent!.draft.id as string;
+    const a = await tool(c.access_token, 'create_answer_draft', {
+      question_id: question,
+      body: '架空の回答の下書き',
+    });
+    expect(a.isError).toBeUndefined();
+    const aid = a.structuredContent!.draft.id as string;
+    const d = await db();
+    expect(
+      await d
+        .prepare('SELECT status,by_agent,ai_level,public_profile_id FROM questions WHERE id=?')
+        .bind(qid)
+        .first(),
+    ).toEqual({ status: 'draft', by_agent: 1, ai_level: 'generated', public_profile_id: null });
+    expect(
+      await d
+        .prepare('SELECT status,by_agent,ai_level,owner_account_id FROM answers WHERE id=?')
+        .bind(aid)
+        .first(),
+    ).toEqual({
+      status: 'draft',
+      by_agent: 1,
+      ai_level: 'generated',
+      owner_account_id: 'account-k',
+    });
+    const again = await tool(c.access_token, 'create_answer_draft', {
+      question_id: question,
+      body: 'もう一つ',
+    });
+    expect(again.isError).toBe(true);
+    expect(again.content[0].text).toContain('もうあります');
+    // Drafts of other kinds and unknown arguments are refused before anything is stored.
+    const draftQuestion = await tool(c.access_token, 'create_answer_draft', {
+      question_id: qid,
+      body: '下書きの質問へ',
+    });
+    expect(draftQuestion.isError).toBe(true);
+    expect(
+      (
+        await rpc(c.access_token, 'tools/call', {
+          name: 'create_question_draft',
+          arguments: { title: 't', body: 'b', tags: [], status: 'published' },
+        })
+      ).json.error?.code,
+    ).toBe(-32602);
+    const tools = (await rpc(c.access_token, 'tools/list')).json.result.tools.map(
+      (t: { name: string }) => t.name,
+    );
+    expect(tools.filter((n: string) => /^publish|_publish$/.test(n))).toEqual([]);
+  });
+  it('limits Q&A drafts to 10 a day and refuses outside the enrollment period', async () => {
+    const c = await connect('m');
+    for (let n = 0; n < 10; n++) {
+      const r = await rpc(c.access_token, 'tools/call', {
+        name: 'create_question_draft',
+        arguments: { title: '架空の質問 ' + n, body: '本文', tags: [] },
+      });
+      expect(r.json.result.isError).toBeUndefined();
+    }
+    const over = await tool(c.access_token, 'create_answer_draft', {
+      question_id: question,
+      body: '上限の後',
+    });
+    expect(over.content[0].text).toContain('1日10件');
+    const e = await connect('e');
+    const r = await tool(e.access_token, 'create_question_draft', {
+      title: '在籍外',
+      body: '本文',
+      tags: [],
+    });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('在籍期間');
   });
 });

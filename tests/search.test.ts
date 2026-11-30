@@ -297,3 +297,42 @@ describe('helpers', () => {
     ).toEqual(['2', '1', '3']);
   });
 });
+
+// Q&A（DECISIONS 2026-11-30）：公開中の質問も同じ検索に入る（別の表・負の rowid）。下書き・隠したものは出ない。
+describe('questions in search', () => {
+  const question = id();
+  const asked = async (status: string) => {
+    await db
+      .prepare(
+        'UPDATE questions SET status=?,status_changed_at_ms=status_changed_at_ms+1 WHERE id=?',
+      )
+      .bind(status, question)
+      .run();
+  };
+  it('finds a published question by keyword and meaning, and drops it when hidden', async () => {
+    await db
+      .prepare(
+        "INSERT INTO questions(id,owner_account_id,title,body,tags_json,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) VALUES(?,'account-a','セットアップの質問','WSL で npm が止まる','[\"WSL\"]','draft',1,?,?,?)",
+      )
+      .bind(question, NOW, NOW, NOW)
+      .run();
+    expect((await search('npm が止まる')).body.questions ?? []).toEqual([]);
+    await db
+      .prepare(
+        "UPDATE questions SET status='published',public_profile_id='search-author',published_at_ms=? WHERE id=?",
+      )
+      .bind(NOW, question)
+      .run();
+    const keyword = (await search('npm が止まる')).body;
+    expect(keyword.questions?.map((q) => q.title)).toEqual(['セットアップの質問']);
+    await sync();
+    expect((await state()).vectors).toContain('q:' + question);
+    const meaning = (await search('インストールで困った')).body;
+    expect(meaning.questions?.map((q) => q.id)).toContain(question);
+    expect(JSON.stringify(meaning.questions)).not.toContain('account-a');
+    // 意味検索の id 列はキャッシュに残っていても、公開の確かめで落ちる。
+    await asked('hidden_by_operator');
+    expect((await search('npm が止まる')).body.questions ?? []).toEqual([]);
+    expect((await search('インストールで困った')).body.questions ?? []).toEqual([]);
+  });
+});
