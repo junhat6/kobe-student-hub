@@ -19,10 +19,11 @@ import type { PublicSearchResult } from '../src/types';
 export const SEARCH_MODEL = '@cf/baai/bge-m3';
 export const SEARCH_DIMENSIONS = 1024;
 /**
- * 意味検索に待つ上限。これを超えたらキーワードの結果だけを返す（p95 300ms の目標から逆算）。
- * 2026-11-30 の本番計測で、キャッシュの無い初回は埋め込み＋問い合わせが 220ms に一度も間に合わなかった
- * （初回 20 回とも keyword のみ）。間に合わない初回は画面が少し後に読み直して意味の結果を受け取るので
- * （src/community/Search.tsx）、ここではキャッシュに当たる分だけを待つ 150ms にする。
+ * 画面の検索（/api/search）が意味検索のキャッシュの読み取りに待つ上限。新しい埋め込みは待たない。
+ * 2026-11-30 の本番計測で、キャッシュの無い初回の埋め込み＋問い合わせは 245〜384ms かかり、待ちを 220ms・150ms と
+ * 下げても一度も間に合わなかった（待った分だけ初回の p95 が延びた。#381）。そこで外れた初回は待たずにキーワードだけで返し、
+ * 意味検索は裏で最後まで走らせてキャッシュする。画面が少し後に読み直して意味の結果を受け取る（src/community/Search.tsx）。
+ * MCP は読み直さないので、budgetMs を渡して新しい埋め込みも待つ。
  */
 export const SEMANTIC_BUDGET_MS = 150;
 /**
@@ -174,22 +175,28 @@ function defaultCache(): Cache | null {
   }
 }
 
+/** 意味検索のキャッシュ（問い合わせ文ごとの id 列）。外れ・失敗・binding なしは null。 */
+export async function cachedSemanticHits(
+  bindings: SearchBindings,
+  query: string,
+  cache: Cache | null = defaultCache(),
+): Promise<SearchHit[] | null> {
+  if (!bindings.AI || !bindings.SEARCH_INDEX || !cache) return null;
+  const cached = await cache.match(await cacheKey(query)).catch(() => undefined);
+  if (!cached) return null;
+  const ids = (await cached.json().catch(() => null)) as unknown;
+  return Array.isArray(ids)
+    ? ids.flatMap((id) => (typeof id === 'string' ? (hitFromVectorId(id) ?? []) : []))
+    : null;
+}
+
 /** 意味検索：問い合わせ文の埋め込み1本と Vectorize の問い合わせ1回。結果の id 列を短くキャッシュする。 */
-export async function semanticHits(
+export async function freshSemanticHits(
   bindings: SearchBindings,
   query: string,
   cache: Cache | null = defaultCache(),
 ): Promise<SearchHit[] | null> {
   if (!bindings.AI || !bindings.SEARCH_INDEX) return null;
-  const key = cache ? await cacheKey(query) : null;
-  if (cache && key) {
-    const cached = await cache.match(key).catch(() => undefined);
-    if (cached) {
-      const ids = (await cached.json().catch(() => null)) as unknown;
-      if (Array.isArray(ids))
-        return ids.flatMap((id) => (typeof id === 'string' ? (hitFromVectorId(id) ?? []) : []));
-    }
-  }
   const result = (await bindings.AI.run(SEARCH_MODEL, {
     text: [query],
   } as never)) as EmbeddingResult;
@@ -218,10 +225,10 @@ export async function semanticHits(
     )
     .map((match) => match.id)
     .filter((id) => hitFromVectorId(id) !== null);
-  if (cache && key)
+  if (cache)
     await cache
       .put(
-        key,
+        await cacheKey(query),
         new Response(JSON.stringify(ids), {
           headers: {
             'Content-Type': 'application/json',
@@ -260,9 +267,12 @@ function withinBudget<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 }
 
 export interface SearchOptions {
+  /**
+   * キャッシュに無いとき、新しい埋め込みを待つ上限（MCP）。省くと待たない（画面。キャッシュに当たった分だけ使う）。
+   */
   budgetMs?: number;
   cache?: Cache | null;
-  /** 時間切れでも意味検索を最後まで走らせ、次の同じ問い合わせをキャッシュから返すため。 */
+  /** 待たない・時間切れでも意味検索を最後まで走らせ、次の同じ問い合わせをキャッシュから返すため。 */
   waitUntil?: (promise: Promise<unknown>) => void;
 }
 
@@ -275,16 +285,18 @@ export async function searchPublic(
   options: SearchOptions = {},
   clock: () => number = Date.now,
 ): Promise<PublicSearchResult> {
-  const semantic = semanticHits(
-    bindings,
-    query,
-    options.cache === undefined ? defaultCache() : options.cache,
-  );
-  options.waitUntil?.(semantic.catch(() => null));
-  const [keyword, meaning] = await Promise.all([
-    keywordHits(db, query),
-    withinBudget(semantic, options.budgetMs ?? SEMANTIC_BUDGET_MS),
-  ]);
+  const cache = options.cache === undefined ? defaultCache() : options.cache;
+  const semantic = async () => {
+    const cached = await withinBudget(
+      cachedSemanticHits(bindings, query, cache),
+      SEMANTIC_BUDGET_MS,
+    );
+    if (cached) return cached;
+    const fresh = freshSemanticHits(bindings, query, cache).catch(() => null);
+    options.waitUntil?.(fresh);
+    return options.budgetMs ? withinBudget(fresh, options.budgetMs) : null;
+  };
+  const [keyword, meaning] = await Promise.all([keywordHits(db, query), semantic()]);
   // 語全体の一致・意味を混ぜる。語全体で何も当たらないときだけ、語の一部の一致を弱い3つ目の順位として足す
   // （当たっているのに一部でも引くと、関係の薄いものが増える）。意味と重なったものが上に来る。
   const parts = keyword.exact.length ? [] : keyword.parts;

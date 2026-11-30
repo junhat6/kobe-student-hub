@@ -60,6 +60,16 @@ async function search(q: string, path = '/api/search?q=' + encodeURIComponent(q)
   const response = await mf.dispatchFetch(O + path);
   return { status: response.status, body: (await response.json()) as PublicSearchResult };
 }
+/** 画面と同じく、初回（キャッシュなし）はキーワードだけで返り、裏で作った意味の結果を読み直しで受け取る。 */
+async function searchSettled(q: string) {
+  const first = await search(q);
+  for (let i = 0; i < 40; i++) {
+    const again = await search(q);
+    if (again.body.semantic) return { first, again };
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error('semantic result never arrived');
+}
 const titles = (r: PublicSearchResult) => [
   ...r.articles.map((c) => c.entry.title),
   ...r.projects.map((c) => c.project.title),
@@ -181,7 +191,13 @@ describe('GET /api/search', () => {
   });
 
   it('finds by meaning when no word matches', async () => {
-    const { status, body } = await search('環境構築でハマった');
+    const started = Date.now();
+    const { first, again } = await searchSettled('環境構築でハマった');
+    // 初回はキャッシュが無いので新しい埋め込みを待たずに返す（#381）。
+    expect(first.status).toBe(200);
+    expect(first.body.semantic).toBe(false);
+    expect(Date.now() - started).toBeLessThan(5000);
+    const { status, body } = again;
     expect(status).toBe(200);
     expect(body.semantic).toBe(true);
     expect(titles(body)[0]).toBe('Docker のビルドが通らないときの直し方');
@@ -200,7 +216,7 @@ describe('GET /api/search', () => {
   it('removes an article from both indexes when it stops being public, and re-adds it', async () => {
     await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(ids.docker).run();
     expect(titles((await search('ポートの重複')).body)).toEqual([]);
-    expect(titles((await search('環境構築で困った')).body)).not.toContain(
+    expect(titles((await searchSettled('環境構築で困った')).again.body)).not.toContain(
       'Docker のビルドが通らないときの直し方',
     );
     await sync();
@@ -327,7 +343,7 @@ describe('questions in search', () => {
     expect(keyword.questions?.map((q) => q.title)).toEqual(['セットアップの質問']);
     await sync();
     expect((await state()).vectors).toContain('q:' + question);
-    const meaning = (await search('インストールで困った')).body;
+    const meaning = (await searchSettled('インストールで困った')).again.body;
     expect(meaning.questions?.map((q) => q.id)).toContain(question);
     expect(JSON.stringify(meaning.questions)).not.toContain('account-a');
     // 意味検索の id 列はキャッシュに残っていても、公開の確かめで落ちる。
