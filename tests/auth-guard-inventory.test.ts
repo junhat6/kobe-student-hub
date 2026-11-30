@@ -173,6 +173,34 @@ const inventory: Record<string, Inventory> = {
     },
     public: { readPublic: 2 },
   },
+  // DECISIONS 2026-11-30 (Q&A): writing, publishing, voting and reporting are participation;
+  // reading your own, deleting, withdrawing a vote, choosing the best answer (the asker's own
+  // question) and operator decisions are base. Vote/accept stay possible after graduation only
+  // for cleanup. MCP drafts are written by AgentConnectionStore under the connection guard.
+  questions: {
+    className: 'QuestionStore',
+    private: {
+      readViewer: ['base', 'base', 'base', 'base'],
+      own: ['base', 'base'],
+      readOwnQuestion: ['base'],
+      createQuestion: ['student', 'student'],
+      updateQuestion: ['student', 'base'],
+      publishQuestion: ['student'],
+      publishFailure: ['student'],
+      removeQuestion: ['base', 'base'],
+      createAnswer: ['student', 'base', 'student'],
+      updateAnswer: ['student', 'base'],
+      publishAnswer: ['student'],
+      removeAnswer: ['base', 'base'],
+      vote: ['base', 'student', 'base'],
+      accept: ['base'],
+      report: ['student'],
+      notices: ['base'],
+      queue: ['base'],
+      decide: ['base'],
+    },
+    public: { cards: 1, readPublic: 2 },
+  },
   likes: {
     className: 'ArticleLikeStore',
     private: { getOwn: ['base'], setOwn: ['base', 'base', 'student'] },
@@ -582,16 +610,16 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 141 private SQL sites (102 base, 38 student, one explicit choice) and 29 public sites', () => {
+  it('inventory is exactly 172 private SQL sites (122 base, 49 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(141);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(102);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(38);
+    expect(guards).toHaveLength(172);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(122);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(49);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)
         .flatMap((item) => Object.values(item.public ?? {}))
         .reduce((a, b) => a + b, 0),
-    ).toBe(29);
+    ).toBe(32);
   });
 });

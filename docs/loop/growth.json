@@ -2,7 +2,7 @@
   "version": 1,
   "phase": "growth",
   "started": "2026-11-28",
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "design": "docs/loop/GROWTH.md",
   "rules": [
     "items は一度作れば済む仕組み。builder（finish）は status・evidence・production だけを変える。capability と acceptance の追加・分割・書き直し・弱体化は replan が行い、理由を DECISIONS に残す（completion.json と同じ）。",
@@ -233,7 +233,7 @@
         "6. 本番に出て、本番の記事でコメント・ベルの印・削除が動く（確かめに使ったコメントは消す）"
       ],
       "status": "unverified",
-      "evidence": "1〜5：tests/comments.test.ts・tests/comments-independent.test.ts・tests/auth-guard-inventory.test.ts・tests/ordinary-comments-browser.spec.ts（PR #366、main cae9f5c、migration 0059）。R2 独立検証 #367 が 2 回目で合格（1 回目の指摘：書き手の隠す→戻すで通報の数え直し・200 件の表示上限・双方向マーク、を b2ae26c で修正）。6：r2026.11.29.3 以降の本番で、公開記事の GET /api/comments/article/<id> が 200（空の一覧）、存在しない記事が 404、Origin なしの POST /api/private/comments が 401（2026-11-29 finish run-352）。ログインしてのコメント・ベルの印・削除は未確認（オーナーのログインが要る。#247 と同じ枠）。",
+      "evidence": "1〜5：tests/comments.test.ts・tests/comments-independent.test.ts・tests/auth-guard-inventory.test.ts・tests/ordinary-comments-browser.spec.ts（PR #366、main cae9f5c、migration 0059）。R2 独立検証 #367 が 2 回目で合格（1 回目の指摘：書き手の隠す→戻すで通報の数え直し・200 件の表示上限・双方向マーク、を b2ae26c で修正）。6：r2026.11.29.3 以降の本番で、公開記事の GET /api/comments/article/<id> が 200（空の一覧）、存在しない記事が 404、Origin なしの POST /api/private/comments が 401（2026-11-29 finish run-352）。ログインしてのコメント・ベルの印・削除は未確認（オーナーのログインが要る。#247 と同じ枠）。 2026-11-30 再確認（r2026.11.30.1、Orca 内蔵ブラウザは未ログイン）：公開記事の GET /api/comments/article/<id> が 200 {\"comments\":[]}、存在しない記事が 404、POST /api/private/comments/article/<id> は Origin の有無とも 401、DELETE /api/private/comments/<id>・GET /api/private/comment-notices・本人の一覧が 401、公開の一覧への PUT が 405。見た目（ログインしての投稿・ベルの点・削除）は未確認。確かめ用のコメントは作っていない。",
       "production": "r2026.11.29.3"
     },
     {
@@ -281,6 +281,23 @@
       ],
       "status": "unverified",
       "evidence": "1〜3・5：tests/ai-disclosures.test.ts（11 件）・tests/ordinary-ai-disclosure-browser.spec.ts（desktop・mobile・axe）、main a5b9bf0・693115a。R2 独立検証は 2 回（1 回目 PASS 条件つき：中＝古いタブの厳密な DTO 検査は受け入れて DECISIONS に記録、低＝テスト 2 件を足した。2 回目 PASS）。4 は本番 release 待ち。",
+      "production": "pending"
+    },
+    {
+      "id": "G18",
+      "objective": "O5",
+      "capability": "Q&A（学生同士の相談：質問・回答・ベストアンサー・回答への投票・タグ。2026-11-30 オーナー依頼、形は Apache Answer に寄せる）",
+      "risk": "R2",
+      "acceptance": [
+        "1. ログインして公開プロフィールがある在籍中の学生が、質問と回答を下書きから公開でき、誰でも（未ログインでも）読める。下書きは本人だけが読める。1 つの質問に 1 人の回答は 1 つ（tests/questions.test.ts）",
+        "2. 回答に 1 人 1 票の上か下を入れられ（自分の回答には入れられない）、質問者がベストアンサーを選び直し・外しでき、並びはベストアンサー→投票の合計→古い順。一覧で新着・未回答・解決済み・タグで絞れる（tests/questions.test.ts・tests/ordinary-qa-browser.spec.ts）",
+        "3. 頻度の上限・通報 3 人での自動非表示・運営の隠す・戻す・卒業後の扱い（書けないが消せる）がサーバーで効き、書く操作は CSRF と在籍確認を通る。公開 DTO にアカウント・メールが入らない（tests/questions.test.ts・tests/auth-guard-inventory.test.ts）",
+        "4. 自分の質問への回答と、自分の回答がベストアンサーに選ばれたことがベルに届く。質問と回答の下にコメントを書ける（tests/questions.test.ts・tests/ordinary-qa-browser.spec.ts）",
+        "5. MCP で質問・回答の下書きを作れ（公開・投票の口は無い、1 日 10 件）、公開中の質問が search_public と /api/search に出て、下書き・非表示・削除は出ない（tests/agent-mcp.test.ts・tests/search.test.ts）",
+        "6. 本番に出て、/questions と質問のページが開ける"
+      ],
+      "status": "unverified",
+      "evidence": "1〜5：tests/questions.test.ts（14 件）・tests/agent-mcp.test.ts（Q&A 3 件）・tests/search.test.ts（質問 1 件）・tests/auth-guard-inventory.test.ts・tests/ordinary-qa-browser.spec.ts（desktop・mobile・axe）。R2 独立検証と本番は未。",
       "production": "pending"
     }
   ],

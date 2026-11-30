@@ -8,6 +8,7 @@ import { createPrivateOwnPublicationsHandler } from './own-publications-http';
 import { createPrivatePublicationStopHandler } from './publication-stops-http';
 import { createPrivateLikeHandler } from './likes-http';
 import { createCommentHandler } from './comments-http';
+import { createQuestionHandler, isQaPath } from './questions-http';
 import { createModerationHandler } from './moderation-http';
 import { createPublicArticleHandler } from './public-articles-http';
 import { createPublicProjectHandler } from './public-projects-http';
@@ -82,6 +83,7 @@ export function createOrdinaryDraftHandler(
   );
   const avatars = createProfileAvatarHandler(db, origin, clock);
   const comments = createCommentHandler(db, origin, options.operatorIds ?? [], clock);
+  const questions = createQuestionHandler(db, origin, options.operatorIds ?? [], clock);
   const editorial = createEditorialReviewHandler(
     db,
     origin,
@@ -120,6 +122,9 @@ export function createOrdinaryDraftHandler(
       path.startsWith('/api/private/comment')
     )
       return comments(request);
+    // Q&A (DECISIONS 2026-11-30) owns /api/questions*, /api/private/questions*, /api/private/answers/*,
+    // /api/private/qa and /api/private/qa-*.
+    if (isQaPath(path)) return questions(request);
     if (path.startsWith('/api/private/profile-avatar') || path.startsWith('/api/profile-avatars'))
       return avatars(request);
     // The private profile handler owns /api/private/profile*, so route these first.

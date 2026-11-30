@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createCommentsClient } from '../community/comments-client';
 import { createModerationClient } from '../editor/moderation-client';
-import type { CommentModerationCase } from '../comment-types';
+import { commentTargetPath, type CommentModerationCase } from '../comment-types';
 import { NoticeTime } from '../shared/PublicTime';
 
 const STATUS: Record<CommentModerationCase['status'], string> = {
@@ -64,7 +64,9 @@ export default function CommentReportCases({ fetcher }: { fetcher: typeof fetch 
             <NoticeTime at={c.latestReportAt} />
           </p>
           <p>
-            <Link to={`/articles/${c.targetId}#comment-${c.id}`}>{c.title || '（題なし）'}</Link>
+            <Link to={`${commentTargetPath(c.targetKind, c.linkId)}#comment-${c.id}`}>
+              {c.title || '（題なし）'}
+            </Link>
           </p>
           <blockquote style={{ whiteSpace: 'pre-wrap' }}>{c.body}</blockquote>
           {c.status === 'visible' || c.status === 'hidden_by_reports' ? (

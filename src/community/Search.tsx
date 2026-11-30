@@ -7,6 +7,8 @@ import { createPublicSearchClient } from '../editor/public-search-client';
 import type { PublicSearchResult } from '../types';
 import PublicArticleCard from '../editor/PublicArticleCard';
 import PublicProjectCard from '../editor/PublicProjectCard';
+import QuestionCard from '../qa/QuestionCard';
+import '../qa/qa.css';
 import Icon from '../shared/Icon';
 import { usePublicRead } from './public-read';
 import './search.css';
@@ -110,6 +112,9 @@ export default function Search() {
       searching || matches(q, [project.title, project.descriptionPreview, author.name]),
   );
   const hasCondition = Boolean(query || tag || type !== 'all');
+  // Q&A の質問（DECISIONS 2026-11-30）：キーワード検索で「すべて」のときだけ、見つかったら下に出す。
+  const questionCards =
+    searching && type === 'all' && !tag ? (searchRead.value?.questions ?? []) : [];
   // Count article tags once: the chip row and the "other words" suggestions both rank by frequency.
   const tagCounts = new Map<string, number>();
   for (const { entry } of articleRead.value?.cards ?? [])
@@ -132,6 +137,7 @@ export default function Search() {
     ...(showProjects && !projectState.failed
       ? [projectState.value ? `作品 ${projectCards.length}件` : '作品：読み込み中']
       : []),
+    ...(questionCards.length ? [`Q&A ${questionCards.length}件`] : []),
   ];
   const articlesFailed = showArticles && articleState.failed;
   const projectsFailed = showProjects && projectState.failed;
@@ -146,7 +152,10 @@ export default function Search() {
     (!showArticles || articleState.value !== null) &&
     (!showProjects || projectState.value !== null);
   const empty =
-    complete && (!showArticles || !articleCards.length) && (!showProjects || !projectCards.length);
+    complete &&
+    (!showArticles || !articleCards.length) &&
+    (!showProjects || !projectCards.length) &&
+    !questionCards.length;
 
   return (
     <section className="shell community-search">
@@ -308,6 +317,16 @@ export default function Search() {
                 </div>
               </section>
             ) : null)}
+          {questionCards.length > 0 && (
+            <section aria-label="Q&A の検索結果" className="search-question-results">
+              <h2>Q&amp;A</h2>
+              <div className="qa-cards">
+                {questionCards.map((q) => (
+                  <QuestionCard key={q.id} question={q} />
+                ))}
+              </div>
+            </section>
+          )}
           {/* The count line above already says what is still loading, so this stays silent. */}
           {!complete && <LoadingSkeleton shape="cards" label="" announce={false} />}
         </div>

@@ -5,6 +5,7 @@ import {
   type CommentModerationCase,
   type CommentNotice,
   type CommentReportReason,
+  isCommentTargetKind,
   type CommentTargetKind,
   type PublicComment,
   type ViewerComments,
@@ -189,8 +190,9 @@ export function createCommentsClient(fetcher: typeof fetch = fetch) {
           !obj(n) ||
           !id(n.id) ||
           (n.kind !== 'comment' && n.kind !== 'reply') ||
-          n.targetKind !== 'article' ||
+          !isCommentTargetKind(n.targetKind) ||
           !id(n.targetId) ||
+          !id(n.linkId) ||
           !str(n.title, 200) ||
           !str(n.authorName, 80) ||
           !ms(n.createdAt)
@@ -210,7 +212,8 @@ export function createCommentsClient(fetcher: typeof fetch = fetch) {
           !obj(c) ||
           !id(c.id) ||
           !id(c.targetId) ||
-          c.targetKind !== 'article' ||
+          !id(c.linkId) ||
+          !isCommentTargetKind(c.targetKind) ||
           !str(c.title, 200) ||
           !str(c.body, COMMENT_MAX_CHARS) ||
           typeof c.status !== 'string' ||

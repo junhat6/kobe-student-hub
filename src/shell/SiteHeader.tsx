@@ -21,6 +21,11 @@ const sections = (authoring: boolean) =>
             label: '作品',
             match: (p: string) => p === '/works' || p.startsWith('/projects/'),
           },
+          {
+            to: '/questions',
+            label: 'Q&A',
+            match: (p: string) => p === '/questions' || p.startsWith('/questions/'),
+          },
         ]
       : []),
   ] as const;
@@ -54,6 +59,10 @@ function WriteMenu() {
             <MenuLink to="/works/new">
               <b>作品を登録する</b>
               <small>つくったものを紹介する</small>
+            </MenuLink>
+            <MenuLink to="/questions/new">
+              <b>質問する</b>
+              <small>困っていることを相談する</small>
             </MenuLink>
           </Menu.Popup>
         </Menu.Positioner>

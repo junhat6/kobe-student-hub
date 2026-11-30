@@ -156,14 +156,17 @@ function Composer({
   );
 }
 
-function ReportDialog({
+/** 決まった理由で1回だけの通報。Q&A の質問・回答も同じ形で使う（title だけ変える）。 */
+export function ReportDialog({
   open,
   onOpenChange,
   onSend,
+  title = 'コメントの通報',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSend: (reason: CommentReportReason) => Promise<boolean>;
+  title?: string;
 }) {
   const [reason, setReason] = useState<CommentReportReason | null>(null),
     [busy, setBusy] = useState(false),
@@ -174,7 +177,7 @@ function ReportDialog({
         <Dialog.Backdrop className="report-dialog-backdrop" />
         <Dialog.Popup className="report-dialog comment-report-dialog">
           <div className="report-dialog-head">
-            <Dialog.Title className="report-dialog-title">コメントの通報</Dialog.Title>
+            <Dialog.Title className="report-dialog-title">{title}</Dialog.Title>
             <Dialog.Close className="report-dialog-close" aria-label="閉じる">
               <Icon name="close" size={20} />
             </Dialog.Close>
@@ -335,13 +338,23 @@ function CommentItem({
   );
 }
 
-/** 記事ページの末尾のコメント欄。kind は対象の種類（Q&A を足すときに使い回す）。 */
+/**
+ * 記事ページの末尾のコメント欄。kind は対象の種類（記事・Q&A の質問・回答）。
+ * compact は Q&A の回答の下に置く小さい形：見出しは小さく、入力欄は「コメントする」を押してから出す。
+ * 1ページに複数並ぶとき（Q&A）は、label で欄ごとに違う名前を付け、level で見出しの順を保つ。
+ */
 export default function Comments({
   kind,
   targetId,
+  compact = false,
+  label,
+  level = compact ? 3 : 2,
 }: {
   kind: CommentTargetKind;
   targetId: string;
+  compact?: boolean;
+  label?: string;
+  level?: 2 | 3;
 }) {
   const { viewer } = useViewer();
   const { pathname } = useLocation();
@@ -354,7 +367,8 @@ export default function Comments({
     [attempt, setAttempt] = useState(0),
     [replyTo, setReplyTo] = useState<string | null>(null),
     [showHidden, setShowHidden] = useState(false),
-    [notice, setNotice] = useState<string | null>(null);
+    [notice, setNotice] = useState<string | null>(null),
+    [composing, setComposing] = useState(!compact);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -425,14 +439,26 @@ export default function Comments({
 
   const list = state?.comments ?? [];
   const count = list.filter((c) => !c.deleted).length;
+  const headingId = 'comments-heading-' + targetId;
+  const Heading = level === 3 ? 'h3' : 'h2';
   return (
-    <section className="comments" aria-labelledby="comments-heading">
-      <h2 id="comments-heading" className="comments-heading">
-        <Icon name="comment" size={20} />
+    <section
+      className={'comments' + (compact ? ' comments--compact' : '')}
+      {...(label ? { 'aria-label': label } : { 'aria-labelledby': headingId })}
+    >
+      <Heading id={headingId} className="comments-heading">
+        <Icon name="comment" size={compact ? 16 : 20} />
         <span>コメント</span>
         {state && <span className="comments-count">{count}</span>}
-      </h2>
-      {!signedIn ? (
+      </Heading>
+      {compact && !composing ? (
+        signedIn && hasProfile ? (
+          <button type="button" className="comment-open" onClick={() => setComposing(true)}>
+            <Icon name="plus" size={16} />
+            コメントする
+          </button>
+        ) : null
+      ) : !signedIn ? (
         viewer.status === 'loading' ? null : (
           <Link to="/login" state={{ returnTo: pathname }} className="comment-login">
             <Icon name="comment" size={16} />
@@ -445,7 +471,13 @@ export default function Comments({
           プロフィールを作ってコメント
         </Link>
       ) : (
-        <Composer placeholder="コメントする" label="コメント" onSend={(body) => send(body)} />
+        <Composer
+          placeholder="コメントする"
+          label="コメント"
+          autoFocus={compact}
+          onSend={(body) => send(body)}
+          onCancel={compact ? () => setComposing(false) : undefined}
+        />
       )}
       {notice && (
         <p className="comment-notice" role="status">

@@ -8,7 +8,9 @@ import Icon from '../shared/Icon';
 import { hasUnseen, markSeen, onSeenChange, readSeenAt } from './notice-seen';
 import { NoticeTime } from '../shared/PublicTime';
 import { createCommentsClient } from '../community/comments-client';
-import type { CommentNotice } from '../comment-types';
+import { commentTargetPath, type CommentNotice } from '../comment-types';
+import { createQaClient } from '../qa/qa-client';
+import type { QaNotice } from '../qa-types';
 
 const shown = 5;
 
@@ -22,6 +24,9 @@ export default function NotificationBell({ session }: { session: string }) {
   // DECISIONS 2026-11-29: comments on your articles and replies to your comments share the bell.
   const comments = useMemo(() => createCommentsClient(), []);
   const [commentItems, setCommentItems] = useState<CommentNotice[]>([]);
+  // DECISIONS 2026-11-30: answers to your questions and your answer chosen as the best share it too.
+  const qa = useMemo(() => createQaClient(), []);
+  const [qaItems, setQaItems] = useState<QaNotice[]>([]);
   const [items, setItems] = useState<OwnModerationNotice[] | null>(null),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0),
@@ -52,14 +57,26 @@ export default function NotificationBell({ session }: { session: string }) {
       },
       () => {},
     );
+    qa.notices().then(
+      (value) => {
+        if (!live) return;
+        setQaItems(value);
+        if (openRef.current) markSeen(value);
+      },
+      () => {},
+    );
     return () => {
       live = false;
     };
-  }, [client, comments, session, attempt]);
-  const unseen = (!!items && hasUnseen(items, seenAt)) || hasUnseen(commentItems, seenAt);
+  }, [client, comments, qa, session, attempt]);
+  const unseen =
+    (!!items && hasUnseen(items, seenAt)) ||
+    hasUnseen(commentItems, seenAt) ||
+    hasUnseen(qaItems, seenAt);
   const merged = [
     ...(items ?? []).map((item) => ({ kind: 'moderation' as const, item })),
     ...commentItems.map((item) => ({ kind: 'comment' as const, item })),
+    ...qaItems.map((item) => ({ kind: 'qa' as const, item })),
   ].sort((a, b) => b.item.createdAt - a.item.createdAt);
   return (
     <Popover.Root
@@ -70,6 +87,7 @@ export default function NotificationBell({ session }: { session: string }) {
         setHighlightFrom(readSeenAt());
         if (items) markSeen(items);
         markSeen(commentItems);
+        markSeen(qaItems);
         setAttempt((n) => n + 1);
       }}
     >
@@ -101,15 +119,51 @@ export default function NotificationBell({ session }: { session: string }) {
               <p className="bell-empty">お知らせはまだありません</p>
             ) : (
               <ul className="bell-list">
-                {merged.slice(0, shown).map(({ kind, item }) =>
-                  kind === 'comment' ? (
+                {merged.slice(0, shown).map((entry) => {
+                  if (entry.kind === 'qa')
+                    return (
+                      <li
+                        key={'qa.' + entry.item.id}
+                        className={entry.item.createdAt > highlightFrom ? 'is-new' : undefined}
+                      >
+                        <Popover.Close
+                          className="bell-item-link"
+                          render={
+                            <Link
+                              to={`/questions/${entry.item.questionId}#answer-${entry.item.answerId}`}
+                            />
+                          }
+                        >
+                          <b>
+                            {entry.item.createdAt > highlightFrom && (
+                              <span className="sr-only">新着 </span>
+                            )}
+                            <Icon
+                              name={entry.item.kind === 'accepted' ? 'check' : 'question'}
+                              size={14}
+                            />
+                            {entry.item.kind === 'accepted'
+                              ? `${entry.item.authorName}さんがベストアンサーに選びました`
+                              : `${entry.item.authorName}さんが回答`}
+                          </b>
+                          <span className="bell-item-title">{entry.item.title}</span>
+                          <NoticeTime at={entry.item.createdAt} />
+                        </Popover.Close>
+                      </li>
+                    );
+                  const { kind, item } = entry;
+                  return kind === 'comment' ? (
                     <li
                       key={'comment.' + item.id}
                       className={item.createdAt > highlightFrom ? 'is-new' : undefined}
                     >
                       <Popover.Close
                         className="bell-item-link"
-                        render={<Link to={`/articles/${item.targetId}#comment-${item.id}`} />}
+                        render={
+                          <Link
+                            to={`${commentTargetPath(item.targetKind, item.linkId)}#comment-${item.id}`}
+                          />
+                        }
                       >
                         <b>
                           {item.createdAt > highlightFrom && <span className="sr-only">新着 </span>}
@@ -132,8 +186,8 @@ export default function NotificationBell({ session }: { session: string }) {
                       <span className="bell-item-title">{item.title}</span>
                       <NoticeTime at={item.createdAt} />
                     </li>
-                  ),
-                )}
+                  );
+                })}
               </ul>
             )}
             {merged.some((m) => m.kind === 'moderation') && (

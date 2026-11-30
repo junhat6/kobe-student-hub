@@ -13,6 +13,7 @@
 import { ArticlePublicationStore } from './publication';
 import { ProjectStore } from './projects';
 import { CardImageStore } from './card-images';
+import { QuestionStore } from './questions';
 import type { PublicSearchResult } from '../src/types';
 
 export const SEARCH_MODEL = '@cf/baai/bge-m3';
@@ -40,7 +41,7 @@ const CACHE_SECONDS = 600;
 const CACHE_ORIGIN = 'https://search-cache.invalid';
 const RRF_K = 60;
 
-export type SearchKind = 'article' | 'project';
+export type SearchKind = 'article' | 'project' | 'question';
 export interface SearchHit {
   kind: SearchKind;
   id: string;
@@ -62,9 +63,16 @@ export function normalizeSearchQuery(raw: unknown): string | null {
   return length >= 1 && length <= 100 ? text.toLocaleLowerCase('ja') : null;
 }
 
-export const vectorId = (hit: SearchHit) => (hit.kind === 'article' ? 'a:' : 'p:') + hit.id;
+const PREFIX: Record<SearchKind, string> = { article: 'a:', project: 'p:', question: 'q:' };
+export const vectorId = (hit: SearchHit) => PREFIX[hit.kind] + hit.id;
 export function hitFromVectorId(value: string): SearchHit | null {
-  const kind = value.startsWith('a:') ? 'article' : value.startsWith('p:') ? 'project' : null;
+  const kind = value.startsWith('a:')
+    ? 'article'
+    : value.startsWith('p:')
+      ? 'project'
+      : value.startsWith('q:')
+        ? 'question'
+        : null;
   const id = value.slice(2);
   return kind && UUID.test(id) ? { kind, id } : null;
 }
@@ -84,6 +92,12 @@ export function keywordParts(query: string): string[] {
   return [...parts].slice(0, 5);
 }
 
+/**
+ * キーワード索引の行と、その対象。記事・作品は search_documents（rowid＝doc）、Q&A の質問は
+ * search_qa_documents（rowid＝-doc。migration 0061）。どちらも公開中（listed=1）だけ。
+ */
+const DOCS = `(SELECT doc,kind,item_id FROM search_documents WHERE listed=1 UNION ALL SELECT -doc,kind,item_id FROM search_qa_documents WHERE listed=1)`;
+
 /** キーワード：FTS5 の公開分の索引と、投稿者名の一致。D1 への往復は1回（batch）。 */
 export async function keywordHits(
   db: D1Database,
@@ -101,23 +115,24 @@ export async function keywordHits(
   const text = long.length
     ? db
         .prepare(
-          `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE search_text MATCH ?${shortSql ? ' AND ' + shortSql : ''} ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
+          `SELECT d.kind,d.item_id FROM search_text t JOIN ${DOCS} d ON d.doc=t.rowid WHERE search_text MATCH ?${shortSql ? ' AND ' + shortSql : ''} ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
         )
         .bind(long.map((term) => '"' + term.replaceAll('"', '""') + '"').join(' '), ...shortValues)
     : db
         .prepare(
-          `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE ${shortSql} ORDER BY (instr(lower(t.title),?)>0) DESC,d.doc DESC LIMIT ${KEYWORD_LIMIT}`,
+          `SELECT d.kind,d.item_id FROM search_text t JOIN ${DOCS} d ON d.doc=t.rowid WHERE ${shortSql} ORDER BY (instr(lower(t.title),?)>0) DESC,d.doc DESC LIMIT ${KEYWORD_LIMIT}`,
         )
         .bind(...shortValues, short[0]);
   const author = db
     .prepare(
       `SELECT d.kind,d.item_id FROM search_documents d JOIN content c ON d.kind='article' AND c.id=d.item_id JOIN public_profiles p ON p.id=c.author_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0
-       UNION ALL SELECT d.kind,d.item_id FROM search_documents d JOIN project_publications r ON d.kind='project' AND r.id=d.item_id JOIN public_profiles p ON p.id=r.public_profile_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0 LIMIT 20`,
+       UNION ALL SELECT d.kind,d.item_id FROM search_documents d JOIN project_publications r ON d.kind='project' AND r.id=d.item_id JOIN public_profiles p ON p.id=r.public_profile_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0
+       UNION ALL SELECT d.kind,d.item_id FROM search_qa_documents d JOIN questions q ON d.kind='question' AND q.id=d.item_id JOIN public_profiles p ON p.id=q.public_profile_id WHERE d.listed=1 AND instr(lower(p.display_name),?)>0 LIMIT 20`,
     )
-    .bind(query, query);
+    .bind(query, query, query);
   const partial = db
     .prepare(
-      `SELECT d.kind,d.item_id FROM search_text t JOIN search_documents d ON d.doc=t.rowid AND d.listed=1 WHERE search_text MATCH ? ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
+      `SELECT d.kind,d.item_id FROM search_text t JOIN ${DOCS} d ON d.doc=t.rowid WHERE search_text MATCH ? ORDER BY bm25(search_text,5.0,1.0) LIMIT ${KEYWORD_LIMIT}`,
     )
     .bind(parts.map((part) => '"' + part.replaceAll('"', '""') + '"').join(' OR '));
   const [matched, authored, pieces] = await db.batch<{ kind: SearchKind; item_id: string }>(
@@ -134,7 +149,7 @@ function toHits(rows: readonly { kind: SearchKind; item_id: string }[]): SearchH
   const hits: SearchHit[] = [];
   for (const row of rows) {
     const hit = { kind: row.kind, id: row.item_id };
-    if ((hit.kind !== 'article' && hit.kind !== 'project') || !UUID.test(hit.id)) continue;
+    if (!Object.hasOwn(PREFIX, hit.kind) || !UUID.test(hit.id)) continue;
     const key = vectorId(hit);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -276,11 +291,13 @@ export async function searchPublic(
   const ranked = fuseRanks([keyword.exact, meaning ?? [], parts].filter((list) => list.length));
   const articleIds = ranked.filter((hit) => hit.kind === 'article').map((hit) => hit.id);
   const projectIds = ranked.filter((hit) => hit.kind === 'project').map((hit) => hit.id);
-  const [articles, projects] = await Promise.all([
+  const questionIds = ranked.filter((hit) => hit.kind === 'question').map((hit) => hit.id);
+  const [articles, projects, questions] = await Promise.all([
     new ArticlePublicationStore(db, origin, clock).readPublishedCards(
       articleIds.slice(0, RESULT_LIMIT),
     ),
     new ProjectStore(db, origin, clock).readPublishedCards(projectIds.slice(0, RESULT_LIMIT)),
+    new QuestionStore(db, origin, [], clock).readPublishedCards(questionIds.slice(0, RESULT_LIMIT)),
   ]);
   if (articles.length || projects.length) {
     const paths = await new CardImageStore(db, origin, clock).readPublicPaths(
@@ -296,5 +313,5 @@ export async function searchPublic(
       if (image) card.project = { ...card.project, image };
     }
   }
-  return { articles, projects, semantic: meaning !== null };
+  return { articles, projects, questions, semantic: meaning !== null };
 }
