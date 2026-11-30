@@ -156,8 +156,8 @@
         "2. ng の check には、対応した内容か Issue 番号が同じコメントにある",
         "3. smoke の失敗で起きた ops は、release skill の手順で戻すか直し、その結果を release-log か ops-log に残している"
       ],
-      "status": "unverified",
-      "evidence": "",
+      "status": "pass",
+      "evidence": "ops-log（#325）に 11/28・11/29・11/30・12/01 の日次点検（H1〜H4 の ok/ng と数字）。ng は無く、12/01 は H2 0.00%・H3 含み分の 1% 未満を実測 https://github.com/junhat6/kobe-student-hub/issues/325#issuecomment-7292048864",
       "production": "n/a"
     },
     {
