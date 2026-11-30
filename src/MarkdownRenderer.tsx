@@ -10,18 +10,38 @@ import { parseEmbed } from './shared/embed';
 import remarkCjkAutolink from './shared/remark-cjk-autolink';
 import remarkZennContainers, { prepareZennContainers } from './shared/zenn-containers';
 import LinkCard from './LinkCard';
+import { useEffect, useRef } from 'react';
+import rehypeHeadingIds, { type ArticleHeading } from './shared/heading-ids';
 import './markdown-zenn.css';
 export default function MarkdownRenderer({
   body,
   privateMedia,
+  onHeadings,
 }: {
   body: string;
   privateMedia?: { fetcher: typeof fetch; scopeKey: string };
+  /** 記事ページだけが渡す。h2・h3 に id を振り、目次用の一覧を描画の後に返す（#354）。 */
+  onHeadings?: (headings: ArticleHeading[]) => void;
 }) {
+  // プラグインは描画の途中で走るので、一覧は ref にためて effect で親へ渡す。
+  const headings = useRef<ArticleHeading[]>([]);
+  useEffect(() => {
+    onHeadings?.(headings.current);
+  }, [body, onHeadings]);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkCjkAutolink, remarkZennContainers]}
-      rehypePlugins={[rehypeHighlight]}
+      rehypePlugins={
+        onHeadings
+          ? [
+              rehypeHighlight,
+              [
+                rehypeHeadingIds,
+                { onHeadings: (list: ArticleHeading[]) => (headings.current = list) },
+              ],
+            ]
+          : [rehypeHighlight]
+      }
       skipHtml
       components={{
         p: ({ node, children }) => {

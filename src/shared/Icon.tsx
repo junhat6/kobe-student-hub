@@ -204,6 +204,14 @@ const paths = {
   ),
   voteUp: <path d="M6 15l6-6 6 6" />,
   voteDown: <path d="M6 9l6 6 6-6" />,
+  // Table of contents (#354): three lines, the lower two indented like sub-headings.
+  toc: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M8 12h12" />
+      <path d="M8 18h12" />
+    </>
+  ),
 } as const;
 export type IconName = keyof typeof paths;
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

@@ -1,0 +1,99 @@
+/* Article table of contents (#354). PC: beside the body in the sticky aside. Mobile: a fold
+   before the body. Only one of the two shows, so the body width is never reduced. */
+/* Undo the global `nav` (flex row, bold) meant for the site menus. */
+nav.article-toc,
+.article-toc nav {
+  display: block;
+  font-weight: 400;
+}
+.article-toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.article-toc li {
+  margin: 0;
+}
+.article-toc li a {
+  display: block;
+  padding: 5px 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.article-toc li a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+.article-toc li.toc-sub a {
+  padding-left: 14px;
+  font-size: 12px;
+}
+.article-toc-side {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  /* The aside is sticky: a long list scrolls inside instead of running off the screen. */
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+.article-toc-side h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+.article-toc-inline {
+  display: none;
+}
+/* The sticky site header would cover a heading reached by a link. */
+.prose h2[id],
+.prose h3[id] {
+  scroll-margin-top: 88px;
+}
+@media (max-width: 720px) {
+  nav.article-toc-side {
+    display: none;
+  }
+  .article-toc-inline {
+    display: block;
+    margin: 0 0 28px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .article-toc-inline summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .article-toc-inline nav {
+    padding: 0 16px 10px;
+  }
+  .article-toc-inline li a {
+    padding: 9px 0;
+    font-size: 14px;
+  }
+  .article-toc-inline li.toc-sub a {
+    font-size: 13px;
+  }
+}
+.article-toc-inline summary {
+  list-style: none;
+}
+.article-toc-inline summary::-webkit-details-marker {
+  display: none;
+}

@@ -11,9 +11,18 @@ const READER_INPUT = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
  * /account#enrollment from the drafts screen used to land on the page top. This keeps the
  * section at the top while earlier parts grow, and stops at the reader's first own input.
  */
+// Article heading ids are the heading text (#354), so the browser hands them back percent-encoded.
+function decodeHash(raw: string) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function useHashLanding(ids: readonly string[]) {
   const { hash, key } = useLocation();
-  const id = hash.slice(1);
+  const id = decodeHash(hash.slice(1));
   const known = ids.includes(id);
   useEffect(() => {
     if (!known) return;

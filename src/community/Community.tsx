@@ -12,6 +12,8 @@ import type { Entry, Profile, PublishedArticleDetail } from '../types';
 import { createOrdinaryDiscoveryClient } from './discovery-client';
 import RelatedReading from './RelatedReading';
 import AuthorCard from './AuthorCard';
+import { ArticleToc, useHeadingLanding } from './ArticleToc';
+import type { ArticleHeading } from '../shared/heading-ids';
 import { RecordReadingHistory } from '../history/RecordReadingHistory';
 import './discovery.css';
 import { createPublicationClient } from '../editor/publication-client';
@@ -83,6 +85,8 @@ function StudentArticle({ id }: { id: string }) {
   const client = useMemo(() => createPublicationClient('', fetch, 'ordinary'), []);
   const read = useMemo(() => (_signal: AbortSignal) => client.readArticle(id), [client, id]);
   const { value, failed, missing, retry } = usePublicRead<PublishedArticleDetail>(id, read);
+  const [headings, setHeadings] = useState<ArticleHeading[]>([]);
+  useHeadingLanding(headings);
   if (missing) return <ReadMissing subject="記事" back={{ to: '/', label: '記事一覧へ戻る' }} />;
   if (failed) return <ReadFailure subject="記事" retry={retry} />;
   if (!value)
@@ -158,8 +162,9 @@ function StudentArticle({ id }: { id: string }) {
             <p className="reader-context-missing">{readerContext.missing.join('・')}：記載なし</p>
           )}
         </section>
+        <ArticleToc headings={headings} placement="inline" />
         <div className="prose">
-          <MarkdownRenderer body={entry.body} />
+          <MarkdownRenderer body={entry.body} onHeadings={setHeadings} />
         </div>
         <ArticleHandoff
           key={`handoff-${entry.id}`}
@@ -199,6 +204,7 @@ function StudentArticle({ id }: { id: string }) {
           current={{ kind: 'article', id: entry.id }}
           profilePath={`/students/${author.id}`}
         />
+        <ArticleToc headings={headings} placement="side" />
       </aside>
     </div>
   );

@@ -54,11 +54,13 @@ async function write(owner: Actor, path: string, data: object, expected = 201) {
   return response.json();
 }
 
-async function article(owner: Actor, title: string, tag = 'AI') {
-  const draft = await write(owner, '/api/private/drafts', {
-    title,
-    body: '## 架空の公開本文\n\n本文だけの語は検索対象にしません。',
-  });
+async function article(
+  owner: Actor,
+  title: string,
+  tag = 'AI',
+  body = '## 架空の公開本文\n\n本文だけの語は検索対象にしません。',
+) {
+  const draft = await write(owner, '/api/private/drafts', { title, body });
   const published = await write(owner, '/api/private/publications/' + draft.id, {
     expectedVersion: draft.version,
     confirmPublic: true,
@@ -244,6 +246,63 @@ test('an article with no related reading still offers a way onward', async ({
     await related.getByRole('link', { name: 'ほかの記事を探す →', exact: true }).click();
     await expect(page).toHaveURL(ORIGIN + '/');
     await expect(page.getByRole('button', { name: '新着', exact: true })).toBeVisible();
+  } finally {
+    for (const context of contexts) await context.close();
+  }
+});
+
+test('a long published article has a table of contents that links its headings (#354)', async ({
+  page,
+  browser,
+  isMobile,
+}, info) => {
+  const contexts: BrowserContext[] = [];
+  const key = 'toc-' + info.project.name + '-' + Date.now().toString(36);
+  const filler = '架空の段落です。'.repeat(40);
+  const body = ['準備', '作る', '確かめる', 'まとめ']
+    .map((title, i) => `${i === 2 ? '###' : '##'} ${title}\n\n${filler}\n\n${filler}`)
+    .join('\n\n');
+  try {
+    const owner = await actor(browser, contexts, '架空制作者-' + key);
+    const long = await article(
+      owner,
+      '目次のある記事-' + key,
+      '目次' + Date.now().toString(36),
+      body,
+    );
+    await page.goto('/articles/' + long.id);
+    const toc = page.getByRole('navigation', { name: '目次' });
+    if (isMobile) {
+      await expect(toc).toBeHidden();
+      await page.locator('summary', { hasText: '目次' }).click();
+      await page
+        .locator('.article-toc-inline')
+        .screenshot({ path: info.outputPath('ordinary-toc-fold.png') });
+    } else {
+      // Beside the body, which keeps its PC width (DECISIONS 2026-11-26 6).
+      const width = await page.locator('.prose').evaluate((e) => e.getBoundingClientRect().width);
+      expect(width).toBeGreaterThanOrEqual(720);
+    }
+    await expect(toc.getByRole('link')).toHaveText(['準備', '作る', '確かめる', 'まとめ']);
+    await toc.getByRole('link', { name: 'まとめ' }).click();
+    await expect(page).toHaveURL(
+      ORIGIN + '/articles/' + long.id + '#' + encodeURIComponent('まとめ'),
+    );
+    const last = page.getByRole('heading', { name: 'まとめ', exact: true });
+    await expect(last).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: info.outputPath('ordinary-toc.png'), scale: 'css' });
+    // A shared #id link opens at that heading after the article loads.
+    const reader = await browser.newPage({ ignoreHTTPSErrors: true });
+    try {
+      await reader.goto(ORIGIN + '/articles/' + long.id + '#' + encodeURIComponent('確かめる'));
+      await expect(reader.getByRole('heading', { name: '確かめる', exact: true })).toBeInViewport();
+      expect(await reader.evaluate(() => window.scrollY)).toBeGreaterThan(300);
+    } finally {
+      await reader.close();
+    }
   } finally {
     for (const context of contexts) await context.close();
   }

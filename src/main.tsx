@@ -1,5 +1,7 @@
 import { formatDate } from './shared/display';
 import React, { useEffect, useState } from 'react';
+import { ArticleToc, useHeadingLanding } from './community/ArticleToc';
+import type { ArticleHeading } from './shared/heading-ids';
 import { createRoot } from 'react-dom/client';
 import {
   createBrowserRouter,
@@ -626,6 +628,8 @@ function Detail({ catalog }: { catalog: Catalog }) {
     readListOrigin(location.state?.profileOrigin, from) ?? (origin?.to === from ? origin : null);
   const id = path.split('/')[2] || '';
   const e = catalog.entries.find((e) => e.id === id && entryPath(e) === path);
+  const [headings, setHeadings] = useState<ArticleHeading[]>([]);
+  useHeadingLanding(headings);
   if (!e) return <Missing />;
   return (
     <div className="shell detail-layout">
@@ -679,10 +683,11 @@ function Detail({ catalog }: { catalog: Catalog }) {
             <dd>{e.outcome}</dd>
           </dl>
         </section>
+        <ArticleToc headings={headings} placement="inline" />
         <div className="prose">
           <BodyBoundary key={e.id}>
             <React.Suspense fallback={<p role="status">本文を読み込んでいます…</p>}>
-              <MarkdownRenderer body={e.body} />
+              <MarkdownRenderer body={e.body} onHeadings={setHeadings} />
             </React.Suspense>
           </BodyBoundary>
         </div>
@@ -707,6 +712,7 @@ function Detail({ catalog }: { catalog: Catalog }) {
           <Author profile={catalog.profiles.find((p) => p.id === e.authorId)} />
           <p>{catalog.profiles.find((p) => p.id === e.authorId)?.bio}</p>
         </section>
+        <ArticleToc headings={headings} placement="side" />
         <p className="sample-note">
           {authoringUiEnabled
             ? '架空サンプルです。ログイン中は設定に応じて本人用の閲覧履歴に残ります。'
