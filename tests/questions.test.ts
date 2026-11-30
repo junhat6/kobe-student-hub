@@ -454,6 +454,32 @@ describe('reports and the operator', () => {
   });
 });
 
+describe('withdrawing a vote on a hidden answer', () => {
+  it('succeeds without revealing the score (#379)', async () => {
+    nextDay();
+    const q = await ask(0, '架空の質問 隠れた回答の票');
+    const a = await answer(1, q);
+    expect((await req(`/api/private/answers/${a}/vote`, 'PUT', { value: 1 }, 2)).status).toBe(200);
+    await (
+      await db()
+    )
+      .prepare("UPDATE answers SET status='hidden_by_operator' WHERE id=?")
+      .bind(a)
+      .run();
+    expect(
+      await (await req(`/api/private/answers/${a}/vote`, 'PUT', { value: 0 }, 2)).json(),
+    ).toEqual({ score: 0, mine: 0 });
+    const left = await (
+      await db()
+    )
+      .prepare('SELECT count(*) n FROM answer_votes WHERE answer_id=?')
+      .bind(a)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(0);
+    expect((await req(`/api/private/answers/${a}/vote`, 'PUT', { value: 1 }, 2)).status).toBe(404);
+  });
+});
+
 describe('search index', () => {
   it('a published question is in the keyword index under a negative rowid until it is removed', async () => {
     nextDay();

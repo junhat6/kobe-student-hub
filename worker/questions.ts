@@ -927,6 +927,8 @@ export class QuestionStore {
         )
         .bind(answerId, ...bindings(p))
         .first<{ score: number }>();
+      // 隠れた・消えた回答の票を取り消したときは、点数を出さずに取り消しが通ったことだけを返す（#379 の指摘 1）。
+      if (!score && value === 0 && changed) return { score: 0, mine: 0 };
       return score && Number.isSafeInteger(score.score)
         ? { score: score.score, mine: value }
         : null;

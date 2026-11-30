@@ -906,7 +906,7 @@ export class AgentConnectionStore {
       const now = this.now();
       const row = await this.db
         .prepare(
-          `INSERT INTO answers(id,question_id,owner_account_id,body,ai_level,by_agent,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) SELECT ?,q.id,?,?,'generated',1,'draft',1,?,?,? FROM questions q WHERE q.id=? AND q.status='published' AND q.public_profile_id IS NOT NULL AND length(trim(q.body))>0 AND ${liveAccess} AND ${periodSql}
+          `INSERT INTO answers(id,question_id,owner_account_id,body,ai_level,by_agent,status,version,created_at_ms,updated_at_ms,status_changed_at_ms) SELECT ?,q.id,?,?,'generated',1,'draft',1,?,?,? FROM questions q WHERE q.id=? AND q.status='published' AND q.public_profile_id IS NOT NULL AND length(trim(q.title))>0 AND length(trim(q.body))>0 AND ${liveAccess} AND ${periodSql}
            AND NOT EXISTS(SELECT 1 FROM answers e WHERE e.question_id=q.id AND e.owner_account_id=? AND e.status<>'deleted')
            AND (SELECT COUNT(*) FROM answers d WHERE d.owner_account_id=? AND d.status='draft')<${QA_DRAFT_LIMIT}
            AND (SELECT COUNT(*) FROM questions d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)+(SELECT COUNT(*) FROM answers d WHERE d.owner_account_id=? AND d.by_agent=1 AND d.created_at_ms>?)<${QA_AGENT_DAILY}
