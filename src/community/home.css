@@ -207,6 +207,9 @@
   gap: 8px 16px;
 }
 .home-topic-actions a:not(.primary) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--ink-soft);
   font-size: 14px;
 }
