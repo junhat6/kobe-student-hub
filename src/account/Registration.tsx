@@ -6,6 +6,7 @@ import { canonicalEnrollmentYears } from '../shared/enrollment';
 import EnrollmentYearsPicker from '../shared/EnrollmentYearsPicker';
 import Icon from '../shared/Icon';
 import './account.css';
+import SignupPreview from './SignupPreview';
 
 type Phase = 'checking' | 'ready' | 'starting' | 'unknown' | 'leaving';
 type Operation = { controller: AbortController; generation: number };
@@ -271,6 +272,8 @@ export default function Registration({ mode }: { mode: 'signup' | 'login' }) {
           {signup ? 'ログインする' : '学生として登録する'}
         </Link>
       </p>
+      {/* DECISIONS 2026-12-01: the invite link lands here, so show what is inside first. */}
+      {signup && phase !== 'leaving' && <SignupPreview />}
     </section>
   );
 }
