@@ -11,6 +11,8 @@ import { AREA_ENTRANCE, areaEntranceCount, areaEntrancePath } from './area-entra
 import './home.css';
 import EmptySprout from '../shared/EmptySprout';
 import LoadingSkeleton from '../shared/LoadingSkeleton';
+import Icon from '../shared/Icon';
+import { weeklyTopic } from '../shared/writing-prompts';
 
 type View = 'recent' | 'popular' | 'recommended';
 
@@ -47,6 +49,38 @@ function AreaEntrance({ count }: { count: number }) {
         </span>
         <span className="home-area-count">{count}件 →</span>
       </Link>
+    </section>
+  );
+}
+
+/**
+ * 今週のお題 (DECISIONS 2026-12-01, 型: はてなブログ「今週のお題」・note のお題). A theme that
+ * changes every Monday by the calendar, with a template behind 「このお題で書く」 and one tag that
+ * gathers what was written for it. Nobody is ranked; it is only a reason to write this week.
+ */
+function WeeklyTopic({ signedIn }: { signedIn: boolean }) {
+  const topic = weeklyTopic(Date.now());
+  return (
+    <section className="shell home-topic" aria-labelledby="home-topic-title">
+      <div className="home-topic-inner">
+        <p className="home-topic-kicker">
+          <Icon name="sprout" size={16} />
+          今週のお題
+          <span className="home-topic-until">〜{topic.until}</span>
+        </p>
+        <h2 id="home-topic-title" className="home-topic-title">
+          {topic.title}
+        </h2>
+        <p className="home-topic-hint">{topic.hint}</p>
+        <div className="home-topic-actions">
+          <Link className="primary" to={signedIn ? '/drafts?start=topic' : '/signup'}>
+            このお題で書く
+          </Link>
+          <Link to={`/search?type=article&tag=${encodeURIComponent(topic.tag)}`}>
+            # {topic.tag} の記事 →
+          </Link>
+        </div>
+      </div>
     </section>
   );
 }
@@ -117,6 +151,7 @@ export default function Home() {
       <h1 className="sr-only">Kobe Student Hub</h1>
       {session === 'absent' && <SignedOutBand />}
       {value && settled && <AreaEntrance count={areaEntranceCount(value.recent)} />}
+      {settled && <WeeklyTopic signedIn={viewer.status === 'signed-in'} />}
       <section className="shell home-section" aria-labelledby="home-articles-title">
         <div className="home-section-head">
           <h2 id="home-articles-title">記事</h2>

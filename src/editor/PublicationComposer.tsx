@@ -23,6 +23,7 @@ import { describeFindings, scanDraft } from '../shared/secret-scan';
 import { findAiMemos } from './ai-memo';
 import { findPhotoMarkers } from './photo-marker';
 import Celebration from '../shared/Celebration';
+import { rememberedTopic } from '../shared/writing-prompts';
 import TagInput from './TagInput';
 import { createPublicDiscoveryClient } from './public-discovery-client';
 interface Props {
@@ -222,6 +223,12 @@ export default function PublicationComposer({
                 },
           );
         }
+        // A draft started from this week's topic offers the topic's tag (DECISIONS 2026-12-01).
+        const topicTag = !existing && ordinary ? rememberedTopic(draft.id) : null;
+        if (topicTag)
+          setFields((current) =>
+            Object.values(current).some(Boolean) ? current : { ...current, tags: topicTag },
+          );
         setProfile(author);
         setKnown(true);
         setReadError(false);

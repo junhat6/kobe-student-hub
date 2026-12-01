@@ -30,6 +30,8 @@ import {
 } from './markdown-format';
 import type { BodyEditorHandle } from './BodyEditor';
 import { FORMAT_TOOLS } from './format-tools';
+import TemplatePicker, { TopicStarter } from './TemplatePicker';
+import { rememberTopic, type WritingTemplate } from '../shared/writing-prompts';
 /**
  * CodeMirror (#306) is its own chunk: fetched when the writing screen mounts, never part of the
  * top or article pages' initial JS. Only code is fetched; nothing private is requested.
@@ -476,7 +478,24 @@ export default function DraftEditor({
       }
     });
   }
-  async function create() {
+  /** Fills an empty body with a template's headings and puts the cursor under the first one. */
+  const templateCursor = useRef<number | null>(null);
+  function applyTemplate(template: WritingTemplate, draftId: string, topicTag?: string) {
+    cancelAutosave();
+    pendingFormat.current = null;
+    setText((t) => (t.body.trim() ? t : { ...t, body: template.body }));
+    // Choosing another template after the topic's forgets the topic's tag again.
+    rememberTopic(draftId, topicTag ?? null);
+    templateCursor.current = template.body.indexOf('\n\n') + 2;
+  }
+  // The body editor mirrors the new text in its own effect, which runs before this one.
+  useEffect(() => {
+    const at = templateCursor.current;
+    if (at === null || !bodyRef.current) return;
+    templateCursor.current = null;
+    bodyRef.current.select(at, at);
+  }, [text.body]);
+  async function create(start?: { template: WritingTemplate; topicTag?: string }) {
     if (!writable || lock.current || publicationLock.current || deletionOpen || !maySwitch())
       return;
     await run(async () => {
@@ -487,6 +506,7 @@ export default function DraftEditor({
         if (mounted.current) {
           remember(value);
           open(value);
+          if (start) applyTemplate(start.template, value.id, start.topicTag);
         }
       } catch {
         if (mounted.current) {
@@ -808,6 +828,10 @@ export default function DraftEditor({
   });
   return (
     <div className={'draft-editor' + (ordinary ? ' draft-editor--ordinary' : '')}>
+      {/* 「このお題で書く」 on the top page arrives as ?start=topic: one new draft, once. */}
+      {ordinary && writable && !draft && (status === LIST_READY || status === LIST_EMPTY) && (
+        <TopicStarter onStart={(template, tag) => void create({ template, topicTag: tag })} />
+      )}
       {!ordinary && (
         <>
           <a className="editor-skip" href="#editor-main">
@@ -1101,6 +1125,12 @@ export default function DraftEditor({
                     setText((t) => ({ ...t, title }));
                   }}
                 />
+                {ordinary && writable && !preview && !text.body.trim() && (
+                  <TemplatePicker
+                    disabled={editingLocked || composing || busy || publicationBusy}
+                    onPick={(template, topicTag) => applyTemplate(template, draft.id, topicTag)}
+                  />
+                )}
                 <div className="editor-tabs" aria-label="表示の切り替え">
                   <Button
                     disabled={composing || (ordinary && editingLocked)}
