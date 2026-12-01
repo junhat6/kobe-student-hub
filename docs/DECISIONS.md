@@ -2,6 +2,17 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-12-01 — オーナーの記事・作品に「AI による生成」を付け、Q&A の最初の質問をオーナーのアカウントで出す（オーナー依頼）
+
+オーナーの言葉：「僕の記事や作品は、ほぼ AI で作ったデモデータなので、AI で作ったという表示を付けておいてほしい。Q&A なども、どんどん出してほしい」。
+
+1. **表示の段階。** オーナーの公開中の記事 18・作品 6 のすべてに #362 の表示を付けた。店のレビュー（`ごはん` タグの 8 件）は本人が行って撮った写真と感想が主なので「AI で手伝った」、それ以外（We部の記事の載せ直し 10・作品 6）は「AI が生成」。MCP で作った記事は既定で「AI が生成」だったが、行を明示して残した。
+2. **手段は本番 D1 の直接の更新（本人のデータだけ）。** 画面の操作だと 24 件を 1 件ずつ開く手間に見合わず、MCP には印を変える口を置かない決まり（2026-11-29 の項 3）なので、運営として D1 に書いた。書いたのは `article_ai_disclosures`・`project_ai_disclosures` のうち、オーナーのアカウントの下書きに結ぶ行だけ。表の trigger（本人が active・下書きが本人のもの）はそのまま効いている。他の学生の行は読み書きしていない。
+3. **Q&A の初めての公開の例外。** 「初めての公開は人だけ」の決まりは変えない。今回だけ、オーナーがこの依頼で許可したので、agent が運営として本番 D1 にオーナーの質問 10 件・回答 2 件を書いて公開した。範囲は **オーナーのアカウントの Q&A の初期投入だけ**。他の学生の名前での投稿、MCP への公開の口の追加、今後の継続的な代理投稿はこの例外に含まない（続けるなら、またオーナーの依頼を受けて同じ形で記録する）。公開の経路は Worker の `publishQuestion`・`publishAnswer` と同じ列（`status`・`public_profile_id`・`published_at_ms`・`status_changed_at_ms`）を同じ trigger の下で書き、`by_agent=1`・`ai_level='generated'` にした。頻度の上限（24 時間に 10 件）の数え方に合わせ、質問は 10 件に留めた。
+4. **書かないもの。** 架空の別人のアカウントや、オーナー以外の人のふりをした回答は作らない（コミュニティの信頼を壊すため）。回答はオーナーの既存の記事（開発アルバイト体験記、We部 第2回・第5回の活動報告）に書いてあることだけを使い、事実を足していない。質問の本文は「自分が困っている」という作り話を避け、経験者の話を集める形にした。
+5. **文面の確かめ方。** 質問と回答は Antigravity CLI（gemini-4-neon-high）に Zenn・Qiita・teratail の言い回しとして自然かをレビューさせ、指摘を直してから出した。
+6. 書き込みには D1 Write だけの使い捨て token（1 時間）を発行し、使い終わってすぐ取り消した（発行記録に記載）。
+
 ## 2026-11-30 — Q&A（学生同士の相談）を足す（オーナー依頼、G18）
 
 オーナーの依頼：学生同士で相談できる場を作る。形は Apache Answer（Apache-2.0、DESIGN.md に参照の記録）に寄せる：質問・回答・質問者が選ぶベストアンサー・回答への投票・タグ。目的は「記事にするほどではない詰まり」を出せる入口を作り、答えた人の活動が見える材料を増やすこと（友だち探しや学校への問い合わせ窓口にはしない）。
@@ -286,6 +297,7 @@ Zenn・GitHub の型で、記事の本文にスクショを貼るかファイル
 | 2026-11-30 | Cloudflare API token `kobe-student-hub-measure-read-2026-11` | agent（measure。発行用 token で発行） | measure が Cloudflare MCP の無い run で Analytics Engine と本番 D1 を読み取るため | `Account Analytics Read`・`D1 Read`（本番 account のみ） | 2026-12-30 | Mac mini の `~/.config/kobe-student-hub/measure-read.token`（0600） | Cloudflare の API Tokens で Delete、または `DELETE /user/tokens/{id}`（id は `measure-read.id`） | 有効 |
 | 2026-11-24 | Cloudflare API token `kobe-student-hub-release-deploy-2026-11` | agent（#245） | `release.yml` の本番 deploy | 本番 account の `Workers Scripts: Edit`・`D1: Edit`・`Account Settings: Read`、zone `junhat6.com` の `Workers Routes: Edit` だけ（旧 token から R2・KV などを外した） | 2027-11-23 | environment `production` の secret `CLOUDFLARE_API_TOKEN`（release ブランチ限定）。値は発行の応答から `gh secret set` へパイプで直接入れ、どこにも出していない | 発行用 token で `DELETE /user/tokens/{id}`。権限の足し引きは値を変えずに `PUT /user/tokens/{id}` | 有効。Actions での初回 deploy は次の定時便で確かめる |
 | 2026-11-29 | Cloudflare API token `ksh-vectorize-setup-2026-11-29` | agent（意味検索） | 本番 account に Vectorize の index `kobe-student-hub-search` を作る | 本番 account の `Vectorize Write` だけ | 1 日 | どこにも置かない（スクリプトのメモリの中だけ） | 発行用 token で `DELETE /user/tokens/{id}` | 取り消し済み（作成の直後） |
+| 2026-12-01 | Cloudflare API token `ksh-owner-ai-qa-2026-12-01`（2 回。1 回目は有効になる前の認証エラーで何も書かずに取り消し） | agent（発行用 token で発行） | オーナーの記事・作品の「AI による生成」の表示と Q&A の初期投入を本番 D1 に書く（DECISIONS 2026-12-01） | 本番 account の `D1 Write` だけ | 1 時間 | どこにも置かない（スクリプトのメモリの中だけ） | 発行用 token で `DELETE /user/tokens/{id}` | 取り消し済み（書き込みの直後） |
 | 2026-11-29 | Cloudflare API token `ksh-binding-probe-2026-11-29` | agent（意味検索） | release の deploy 用 token と同じ権限で、AI・Vectorize の binding 付き Worker を deploy できるかを確かめる（使い捨ての Worker `ksh-binding-probe`、確認後に削除） | 本番 account の `Workers Scripts Write`・`D1 Write`・`Account Settings Read` | 1 時間 | どこにも置かない | 同上 | 取り消し済み。deploy は通った（release 用 token に権限の追加は要らない） |
 
 ## 2026-11-23 — 好みの台帳はアプリ側に置き、抽象化は利用者のエージェントが行う。オーナーは台帳を改善と自分の記事に使う（オーナー決定、C22 を補い C23 を足す）
