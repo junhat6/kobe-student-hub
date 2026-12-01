@@ -151,7 +151,7 @@ Kobe Student Hub はリモート MCP サーバー（`https://hub.junhat6.com/api
 | --- | --- | --- |
 | Claude（claude.ai・デスクトップアプリ） | 設定 → コネクタ → カスタムコネクタを追加（またはプラグイン → 追加 → カスタムコネクタを追加）→ URL に `https://hub.junhat6.com/api/mcp` | 2026-11-28 に確かめた（接続 → `create_draft` → 下書き一覧に「AIエージェントが作成」） |
 | Claude Code | claude.ai に上のカスタムコネクタを足し、同じアカウントで Claude Code にログインする（`claude mcp list` に `claude.ai` の名前つきで出る） | 2026-11-28 に確かめた（同上） |
-| Codex CLI | `codex mcp add ksh --url https://hub.junhat6.com/api/mcp` のあと `codex mcp login ksh` | 未確認 |
+| Codex CLI | `codex mcp add ksh --url https://hub.junhat6.com/api/mcp` のあと `codex mcp login ksh` | 2026-11-28 に確かめた（同上） |
 
 「確かめた」は、AI が接続して下書きを作れたという動作の確認です。学生にとって役に立つかの検証ではありません。
 
