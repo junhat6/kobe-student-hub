@@ -11,6 +11,11 @@ import { createCommentsClient } from '../community/comments-client';
 import { commentTargetPath, type CommentNotice } from '../comment-types';
 import { createQaClient } from '../qa/qa-client';
 import type { QaNotice } from '../qa-types';
+import { likeLine, likeNoticesOff, readLikeNotices, setLikeNoticesOff } from './like-notices';
+import type { LikeNotice } from '../like-notice-types';
+
+/** Like lines shown at most, so they never push comments or moderation notices out of view. */
+const likesShown = 3;
 
 const shown = 5;
 
@@ -27,6 +32,10 @@ export default function NotificationBell({ session }: { session: string }) {
   // DECISIONS 2026-11-30: answers to your questions and your answer chosen as the best share it too.
   const qa = useMemo(() => createQaClient(), []);
   const [qaItems, setQaItems] = useState<QaNotice[]>([]);
+  // DECISIONS 2026-12-01: likes on your articles, one line per article. They are quiet: they never
+  // light the dot, show only when the bell is opened, and can be turned off from the bell.
+  const [likesOff, setLikesOff] = useState(likeNoticesOff);
+  const [likeItems, setLikeItems] = useState<LikeNotice[]>([]);
   const [items, setItems] = useState<OwnModerationNotice[] | null>(null),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0),
@@ -69,6 +78,18 @@ export default function NotificationBell({ session }: { session: string }) {
       live = false;
     };
   }, [client, comments, qa, session, attempt]);
+  useEffect(() => {
+    let live = true;
+    setLikeItems([]);
+    if (likesOff) return;
+    readLikeNotices().then(
+      (value) => live && setLikeItems(value.slice(0, likesShown)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, attempt, likesOff]);
   const unseen =
     (!!items && hasUnseen(items, seenAt)) ||
     hasUnseen(commentItems, seenAt) ||
@@ -77,6 +98,7 @@ export default function NotificationBell({ session }: { session: string }) {
     ...(items ?? []).map((item) => ({ kind: 'moderation' as const, item })),
     ...commentItems.map((item) => ({ kind: 'comment' as const, item })),
     ...qaItems.map((item) => ({ kind: 'qa' as const, item })),
+    ...likeItems.map((item) => ({ kind: 'like' as const, item })),
   ].sort((a, b) => b.item.createdAt - a.item.createdAt);
   return (
     <Popover.Root
@@ -120,6 +142,22 @@ export default function NotificationBell({ session }: { session: string }) {
             ) : (
               <ul className="bell-list">
                 {merged.slice(0, shown).map((entry) => {
+                  if (entry.kind === 'like')
+                    return (
+                      <li key={'like.' + entry.item.articleId}>
+                        <Popover.Close
+                          className="bell-item-link"
+                          render={<Link to={`/articles/${entry.item.articleId}`} />}
+                        >
+                          <b>
+                            <Icon name="heart" size={14} />
+                            {likeLine(entry.item)}
+                          </b>
+                          <span className="bell-item-title">{entry.item.title}</span>
+                          <NoticeTime at={entry.item.createdAt} />
+                        </Popover.Close>
+                      </li>
+                    );
                   if (entry.kind === 'qa')
                     return (
                       <li
@@ -198,6 +236,17 @@ export default function NotificationBell({ session }: { session: string }) {
                 理由と相談先をマイページで見る
               </Popover.Close>
             )}
+            <button
+              type="button"
+              className="bell-like-toggle"
+              onClick={() => {
+                setLikeNoticesOff(!likesOff);
+                setLikesOff(!likesOff);
+              }}
+            >
+              <Icon name="heart" size={14} />
+              {likesOff ? 'いいねのお知らせをオンにする' : 'いいねのお知らせをオフにする'}
+            </button>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

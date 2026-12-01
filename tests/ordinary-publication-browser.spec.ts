@@ -370,7 +370,8 @@ async function openReport(page: Page, articlePath: string) {
       path.startsWith('/api/private/') &&
       // The header reads the signed-in reader's own profile, icon version and notices, and the
       // like and bookmark buttons their own state, and the comments their own notices and the
-      // signed-in view of this article's comments (#366), and the Q&A notices (#378).
+      // signed-in view of this article's comments (#366), and the Q&A notices (#378), and the
+      // like notices (DECISIONS 2026-12-01).
       ![
         '/api/private/session',
         '/api/private/reading-history',
@@ -380,6 +381,7 @@ async function openReport(page: Page, articlePath: string) {
         '/api/private/bookmarks',
         '/api/private/comment-notices',
         '/api/private/qa-notices',
+        '/api/private/like-notices',
       ].includes(path) &&
       !path.startsWith('/api/private/comments/article/') &&
       !path.startsWith('/api/private/article-likes/') &&

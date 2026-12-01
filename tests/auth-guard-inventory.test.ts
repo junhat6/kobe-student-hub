@@ -203,7 +203,7 @@ const inventory: Record<string, Inventory> = {
   },
   likes: {
     className: 'ArticleLikeStore',
-    private: { getOwn: ['base'], setOwn: ['base', 'base', 'student'] },
+    private: { getOwn: ['base'], setOwn: ['base', 'base', 'student'], notices: ['base'] },
     public: { readPublic: 3 },
   },
   moderation: {
@@ -610,10 +610,10 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 172 private SQL sites (122 base, 49 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 173 private SQL sites (123 base, 49 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(172);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(122);
+    expect(guards).toHaveLength(173);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(123);
     expect(guards.filter((guard) => guard === 'student')).toHaveLength(49);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(

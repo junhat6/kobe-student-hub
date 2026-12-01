@@ -407,3 +407,59 @@ describe('explicit local public article likes with real session ownership', () =
     expect(await publicLikes(profiles[1])).toBeNull();
   });
 });
+describe('like notices for the author (DECISIONS 2026-12-01)', () => {
+  const notices = async (n: number, extra: Record<string, string | undefined> = {}) =>
+    request('', 'GET', n, undefined, extra, '/api/private/like-notices');
+  it("lists other people's likes on one's own public articles only, newest first", async () => {
+    // The block above ends with account-1 suspended; bring it back with a fresh session.
+    const db = await mf.getD1Database('DB');
+    await db.prepare("UPDATE private_accounts SET status='active' WHERE id='account-1'").run();
+    users[1] = await session(1);
+    const own = await publish('Notice article');
+    expect((await set(own, true, 1)).status).toBe(200);
+    // The author's own like is not news to them.
+    expect((await set(own, true, 0)).status).toBe(200);
+    const body = (await (await notices(0)).json()) as {
+      notices: {
+        articleId: string;
+        title: string;
+        latestName: string;
+        others: number;
+        createdAt: number;
+      }[];
+    };
+    const mine = body.notices.filter((n) => n.articleId === own);
+    expect(mine).toEqual([
+      {
+        articleId: own,
+        title: 'Notice article',
+        latestName: 'Explicit liker 1',
+        others: 0,
+        createdAt: NOW,
+      },
+    ]);
+    expect(body.notices.every((n) => n.latestName !== 'Explicit liker 0')).toBe(true);
+    expect(Object.keys(body.notices[0]).sort()).toEqual([
+      'articleId',
+      'createdAt',
+      'latestName',
+      'others',
+      'title',
+    ]);
+    // The liker owns no article, so nothing comes back for them.
+    expect(await (await notices(1)).json()).toEqual({ notices: [] });
+    // A removed like leaves the bell.
+    expect((await set(own, false, 1)).status).toBe(200);
+    const after = (await (await notices(0)).json()) as { notices: { articleId: string }[] };
+    expect(after.notices.some((n) => n.articleId === own)).toBe(false);
+  });
+  it('needs a session, GET only, and no query', async () => {
+    expect((await notices(0, { Cookie: '' })).status).toBe(401);
+    const post = await request('', 'POST', 0, {}, {}, '/api/private/like-notices');
+    expect(post.status).toBe(405);
+    expect(post.headers.get('Allow')).toBe('GET');
+    expect(
+      (await request('', 'GET', 0, undefined, {}, '/api/private/like-notices?x=1')).status,
+    ).toBe(404);
+  });
+});

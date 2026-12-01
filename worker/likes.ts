@@ -12,6 +12,7 @@ import {
   decodePublicProfile,
 } from './publication';
 import type { PublicLikedArticles, PublishedArticleSummary } from '../src/types';
+import type { LikeNotice } from '../src/like-notice-types';
 const uuid = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
@@ -28,6 +29,9 @@ type ProfileRow = {
   bio: string;
   initials: string;
 };
+/** Articles listed in the bell, one line each. */
+const NOTICE_LIMIT = 10;
+const confirmedLiker = publicProfileSqlBounds.replaceAll('p.', 'confirmed.');
 const profileColumns =
   'm.owner_account_id,p.id author_id,p.display_name,p.department,p.year_label,p.bio,p.initials';
 function intent(v: unknown): boolean | null {
@@ -130,6 +134,57 @@ export class ArticleLikeStore {
         )
         .first();
       return row ? { liked: true } : null;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * いいねの知らせ（DECISIONS 2026-12-01）：自分の公開中の記事に他の人が付けたいいねを、記事ごとに
+   * 1 行（いちばん新しくいいねした人の公開の表示名・その時刻・ほかの人数）にまとめ、新しい順に 10 件。
+   * いいねは公開の情報（/students/:id/likes）なので、出すのは公開の題と公開の表示名だけ。数え方は
+   * 「人気」・受け取ったいいねと同じ（在籍中で公開プロフィールのある人）。自分のいいねは入れない。
+   */
+  async notices(request: Request): Promise<LikeNotice[] | null> {
+    if (request.method !== 'GET') return null;
+    try {
+      const p = await this.sessions.storageAuthorization(request);
+      if (!p) return null;
+      const rows = await this.db
+        .prepare(
+          `WITH received AS MATERIALIZED(SELECT c.id content_id,SUBSTR(c.title,1,200) title,confirmed.id liker_id,confirmed.display_name,l.liked_at_ms FROM article_likes l JOIN content c ON c.id=l.content_id JOIN article_publications publication ON publication.content_id=c.id AND publication.public_profile_id=c.author_id JOIN public_profiles p ON p.id=c.author_id JOIN private_accounts liker ON liker.id=l.owner_account_id AND liker.status='active' JOIN account_public_profiles liked_profile ON liked_profile.owner_account_id=liker.id JOIN public_profiles confirmed ON confirmed.id=liked_profile.public_profile_id WHERE publication.owner_account_id=? AND l.owner_account_id<>? AND l.liked_at_ms<=? AND ${publicArticleSqlBounds} AND ${confirmedLiker} AND NOT EXISTS(SELECT 1 FROM private_accounts liker_id WHERE liker_id.id=confirmed.id OR liker_id.google_subject=confirmed.id) AND ${live}), ranked AS (SELECT content_id,title,display_name,liked_at_ms,ROW_NUMBER() OVER (PARTITION BY content_id ORDER BY liked_at_ms DESC,liker_id ASC) rn,COUNT(*) OVER (PARTITION BY content_id) likers FROM received) SELECT content_id,title,display_name,liked_at_ms,likers FROM ranked WHERE rn=1 ORDER BY liked_at_ms DESC,content_id ASC LIMIT ${NOTICE_LIMIT}`,
+        )
+        .bind(p.accountId, p.accountId, p.nowMs, ...bindings(p))
+        .all<{
+          content_id: string;
+          title: string;
+          display_name: string;
+          liked_at_ms: number;
+          likers: number;
+        }>();
+      const out: LikeNotice[] = [];
+      for (const r of rows.results) {
+        if (
+          !uuid(r.content_id) ||
+          typeof r.title !== 'string' ||
+          Array.from(r.title).length > 200 ||
+          typeof r.display_name !== 'string' ||
+          !r.display_name ||
+          Array.from(r.display_name).length > 80 ||
+          !Number.isSafeInteger(r.liked_at_ms) ||
+          r.liked_at_ms < 0 ||
+          !Number.isSafeInteger(r.likers) ||
+          r.likers < 1
+        )
+          return null;
+        out.push({
+          articleId: r.content_id,
+          title: r.title,
+          latestName: r.display_name,
+          others: r.likers - 1,
+          createdAt: r.liked_at_ms,
+        });
+      }
+      return out;
     } catch {
       return null;
     }
