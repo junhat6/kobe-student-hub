@@ -1,0 +1,52 @@
+.publish-cheer {
+  margin: 12px 0 16px;
+  padding: 18px 20px;
+  border: 1px solid #cdeacf;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f1fbf3 0%, #fbfdf6 100%);
+}
+.publish-cheer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.publish-cheer-title:focus {
+  outline: none;
+}
+.publish-cheer-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.publish-cheer-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #23964a;
+  color: #fff;
+}
+.publish-cheer-count {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+.publish-cheer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 14px;
+}
+.publish-cheer-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}

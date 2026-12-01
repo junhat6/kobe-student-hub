@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildGrass } from '../src/community/grass';
-import { milestones } from '../src/community/milestones';
+import { milestones, pieceCheer } from '../src/community/milestones';
 import { validActivity, validReceivedLikes } from '../src/community/student-client';
 import { receivedLikes } from '../src/community/received-likes';
 import { emptyActivity } from '../src/community/ActivityGrass';
@@ -155,5 +155,15 @@ describe('likes returned to the author (#222)', () => {
       { articles: Array.from({ length: 21 }, () => value.articles[0]) },
     ])
       expect(validReceivedLikes(bad)).toBe(false);
+  });
+});
+
+describe('pieceCheer (DECISIONS 2026-12-01)', () => {
+  it('names only the milestone just reached', () => {
+    expect(pieceCheer(1)).toEqual({ reached: '初公開' });
+    expect(pieceCheer(3)).toEqual({ reached: null });
+    expect(pieceCheer(5)).toEqual({ reached: '5本' });
+    expect(pieceCheer(10)).toEqual({ reached: '10本' });
+    expect(pieceCheer(0)).toEqual({ reached: null });
   });
 });

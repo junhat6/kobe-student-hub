@@ -23,6 +23,7 @@ import { describeFindings, scanDraft } from '../shared/secret-scan';
 import { findAiMemos } from './ai-memo';
 import { findPhotoMarkers } from './photo-marker';
 import Celebration from '../shared/Celebration';
+import PublishCheer from '../shared/PublishCheer';
 import { rememberedTopic } from '../shared/writing-prompts';
 import TagInput from './TagInput';
 import { createPublicDiscoveryClient } from './public-discovery-client';
@@ -138,6 +139,8 @@ export default function PublicationComposer({
   const [receipt, setReceipt] = useState<PublicationReceipt | null>(null);
   /** Bumped on each confirmed publication; remounts the burst. */
   const [celebration, setCelebration] = useState(0);
+  /** The card after a confirmed publication: whether it was the first one for this draft. */
+  const [cheer, setCheer] = useState<{ first: boolean } | null>(null);
   const [attempt, setAttempt] = useState<PublicationAttempt | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const confirmedFor = useRef<{
@@ -202,6 +205,7 @@ export default function PublicationComposer({
   }
   async function refresh() {
     await run(async () => {
+      setCheer(null);
       setConfirmed(false);
       setMessage('保存済みの公開記録とプロフィールを確認しています…');
       try {
@@ -327,7 +331,9 @@ export default function PublicationComposer({
       metadata: { ...metadata, tags: [...metadata.tags] },
       author: { ...profile },
     };
+    const firstTime = !receipt;
     await run(async () => {
+      setCheer(null);
       setAttempt(snapshot);
       setConfirmed(false);
       setMessage(
@@ -349,7 +355,10 @@ export default function PublicationComposer({
         setKnown(true);
         setReadError(false);
         setUncertain(false);
-        if (matchesPublication(existing, snapshot)) setCelebration((n) => n + 1);
+        if (matchesPublication(existing, snapshot)) {
+          setCelebration((n) => n + 1);
+          setCheer({ first: firstTime });
+        }
         setMessage(
           matchesPublication(existing, snapshot)
             ? `確認した保存済みの版 ${existing.sourceVersion} を${ordinary ? '' : 'ローカルで'}公開しました。手元の追加編集は公開していません。`
@@ -442,10 +451,26 @@ export default function PublicationComposer({
               架空のデータを使うローカル検証です。実際の学校サービスや本番への公開ではありません。
             </p>
           )}
-          <p className="publication-message" aria-live="polite" aria-atomic="true">
+          {/* After a confirmed publication the card below says it in plain words; the exact
+              record stays for screen readers. */}
+          <p
+            className={'publication-message' + (ordinary && cheer && receipt ? ' sr-only' : '')}
+            aria-live="polite"
+            aria-atomic="true"
+          >
             {message}
           </p>
           {ordinary && celebration > 0 && <Celebration key={celebration} />}
+          {ordinary && cheer && receipt && (
+            <PublishCheer
+              key={'cheer-' + celebration}
+              kind="articles"
+              id={receipt.contentId}
+              title={receipt.entry.title}
+              profileId={profile?.id ?? null}
+              first={cheer.first}
+            />
+          )}
           <Button
             className={ordinary ? 'publication-recheck' : undefined}
             disabled={busy || parentBusy}

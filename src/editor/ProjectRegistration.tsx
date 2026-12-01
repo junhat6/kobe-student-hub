@@ -25,6 +25,7 @@ import AiDisclosureChooser from './AiDisclosureChooser';
 import { MEDIA_PER_DRAFT, referencedMediaIds } from '../shared/media';
 import type { RescueChannel } from '../account/AccountSessionBoundary';
 import Celebration from '../shared/Celebration';
+import PublishCheer from '../shared/PublishCheer';
 import Icon from '../shared/Icon';
 import { PROJECT_STAGES, type ProjectStage } from '../project-types';
 import ProjectStageMark, { PROJECT_STAGE_LABELS } from '../shared/ProjectStageMark';
@@ -172,6 +173,8 @@ export default function ProjectRegistration({
     [stageUnknown, setStageUnknown] = useState(false);
   /** Bumped only by a publication made here, never by reading an existing record. */
   const [celebration, setCelebration] = useState(0);
+  /** The project published in this visit, for the card after publishing (DECISIONS 2026-12-01). */
+  const [cheerFor, setCheerFor] = useState<{ id: string; title: string } | null>(null);
   // Ordinary surface only: own currently published articles that may be linked (null = not loaded / failed).
   const [ownArticles, setOwnArticles] = useState<{ id: string; title: string }[] | null>(null),
     [linked, setLinked] = useState<string[]>([]);
@@ -699,6 +702,7 @@ export default function ProjectRegistration({
           setPublished({ id, version: source.version });
           setPublishedStage(stage);
           setCelebration((n) => n + 1);
+          setCheerFor({ id, title: source.title });
           setPubUnknown(false);
           setMessage(
             surface === 'ordinary'
@@ -1139,6 +1143,16 @@ export default function ProjectRegistration({
               <h4>公開記録の版 {receipt.sourceVersion}</h4>
               <ProjectText value={receipt.project} surface={surface} />
             </section>
+          )}
+          {ordinary && published && cheerFor?.id === published.id && (
+            <PublishCheer
+              key={'cheer-' + celebration}
+              kind="projects"
+              id={published.id}
+              title={cheerFor.title}
+              profileId={profile?.id ?? null}
+              first
+            />
           )}
           {published && (
             <p>

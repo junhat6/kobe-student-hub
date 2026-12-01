@@ -66,3 +66,14 @@ export function milestones(pieces: number, bestWeeks: number): Milestones {
   }
   return { reached, next };
 }
+
+/**
+ * Right after a publication (DECISIONS 2026-12-01): the piece-count milestone this one reached, if
+ * any. The next one and the weekly runs stay on one's own page.
+ */
+export function pieceCheer(pieces: number): { reached: string | null } {
+  if (!(pieces > 0)) return { reached: null };
+  return {
+    reached: LADDER.find((m) => m.kind === 'pieces' && m.need === pieces)?.label ?? null,
+  };
+}
