@@ -40,13 +40,16 @@
 }
 .signup-preview-recent li {
   display: grid;
-  gap: 2px;
+  gap: 0;
   overflow-wrap: anywhere;
 }
 .signup-preview-recent li a {
   color: var(--ink, #141a22);
   font-weight: 600;
   line-height: 1.5;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
 }
 .signup-preview-recent li span {
   color: var(--ink-muted, #636d79);

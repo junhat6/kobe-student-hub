@@ -151,7 +151,7 @@ export default function Home() {
       <h1 className="sr-only">Kobe Student Hub</h1>
       {session === 'absent' && <SignedOutBand />}
       {value && settled && <AreaEntrance count={areaEntranceCount(value.recent)} />}
-      {settled && <WeeklyTopic signedIn={viewer.status === 'signed-in'} />}
+      {settled && <WeeklyTopic signedIn={viewer.status === 'signed-in' || session === 'present'} />}
       <section className="shell home-section" aria-labelledby="home-articles-title">
         <div className="home-section-head">
           <h2 id="home-articles-title">記事</h2>
@@ -200,7 +200,10 @@ export default function Home() {
             <EmptySprout />
             <h2>まだ記事がありません</h2>
             <p>最初の1本を書いてみませんか。短いメモでも、誰かのヒントになります。</p>
-            <Link className="primary" to={viewer.status === 'signed-in' ? '/drafts' : '/signup'}>
+            <Link
+              className="primary"
+              to={viewer.status === 'signed-in' || session === 'present' ? '/drafts' : '/signup'}
+            >
               最初の記事を書く
             </Link>
           </div>
