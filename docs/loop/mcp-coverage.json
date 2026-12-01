@@ -331,6 +331,15 @@
       ]
     },
     {
+      "id": "like.notices",
+      "label": "自分の記事に付いたいいねの知らせを読む",
+      "class": "gap",
+      "basis": "DECISIONS 2026-12-01「続けて投稿したくなる仕組み」：いいねは公開の情報で、知らせは本人だけが読む。読み取りは MCP に足してよい",
+      "api": [
+        "GET /api/private/like-notices"
+      ]
+    },
+    {
       "id": "operator.qa-moderation",
       "label": "運営が Q&A の通報を見て隠す・戻す",
       "class": "operator",
