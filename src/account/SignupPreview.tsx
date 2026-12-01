@@ -23,16 +23,6 @@ export default function SignupPreview() {
       <h2 id="signup-preview-title" className="sr-only">
         登録する前に見る
       </h2>
-      <div className="signup-preview-topic">
-        <p className="signup-preview-kicker">
-          <Icon name="sprout" size={16} />
-          今週のお題
-        </p>
-        <p className="signup-preview-topic-title">{topic.title}</p>
-        <Link to={`/search?type=article&tag=${encodeURIComponent(topic.tag)}`}>
-          # {topic.tag} の記事 →
-        </Link>
-      </div>
       {recent.length > 0 && (
         <div className="signup-preview-recent">
           <h3>最近の記事</h3>
@@ -45,10 +35,20 @@ export default function SignupPreview() {
             ))}
           </ul>
           <Link className="signup-preview-more" to="/">
-            ログインせずに読む →
+            登録せずに読む →
           </Link>
         </div>
       )}
+      <div className="signup-preview-topic">
+        <p className="signup-preview-kicker">
+          <Icon name="sprout" size={16} />
+          今週のお題
+        </p>
+        <p className="signup-preview-topic-title">{topic.title}</p>
+        <Link to={`/search?type=article&tag=${encodeURIComponent(topic.tag)}`}>
+          # {topic.tag} の記事 →
+        </Link>
+      </div>
     </section>
   );
 }

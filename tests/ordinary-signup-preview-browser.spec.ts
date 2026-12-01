@@ -98,7 +98,7 @@ test('the invite link shows the topic and the newest articles under the signup f
     await expect(preview.getByText(topic.title, { exact: true })).toBeVisible();
     const link = preview.getByRole('link', { name: '架空の招待で見える記事-' + key });
     await expect(link).toHaveAttribute('href', '/articles/' + id);
-    await expect(preview.getByRole('link', { name: 'ログインせずに読む →' })).toHaveAttribute(
+    await expect(preview.getByRole('link', { name: '登録せずに読む →' })).toHaveAttribute(
       'href',
       '/',
     );
