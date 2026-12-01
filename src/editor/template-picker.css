@@ -1,0 +1,38 @@
+.template-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.template-picker-label {
+  margin-right: 2px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.draft-editor .template-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 500;
+}
+.draft-editor .template-chip:hover:not(:disabled) {
+  border-color: #c4ceda;
+  color: var(--ink);
+}
+.draft-editor .template-chip--topic {
+  border-color: #b8e0c4;
+  background: #effaf2;
+  color: #1d7a3d;
+}
+.draft-editor .template-chip--topic:hover:not(:disabled) {
+  border-color: #23964a;
+  color: #155d2e;
+}

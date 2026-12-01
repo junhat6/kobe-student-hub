@@ -167,3 +167,46 @@
   font-size: 14px;
   font-weight: 700;
 }
+/* 今週のお題 (DECISIONS 2026-12-01) */
+.home-topic {
+  margin-top: 20px;
+}
+.home-topic-inner {
+  padding: 18px 20px;
+  border: 1px solid #cdeacf;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f1fbf3 0%, #fbfdf6 100%);
+}
+.home-topic-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: #1d7a3d;
+  font-size: 13px;
+  font-weight: 700;
+}
+.home-topic-until {
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+.home-topic-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+}
+.home-topic-hint {
+  margin: 4px 0 14px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+.home-topic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.home-topic-actions a:not(.primary) {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
