@@ -69,12 +69,9 @@ export default function AgentsPage() {
                 Claude Code：claude.ai に足したコネクタが、同じアカウントでログインした Claude Code
                 にもそのまま出ます。2026-11-28 に確かめました
               </li>
-            </ul>
-            <p>次は登録方法だけの案内で、本番での接続はまだ確かめていません。</p>
-            <ul>
               <li>
                 Codex CLI：<code>codex mcp add ksh --url {origin}/api/mcp</code> のあと{' '}
-                <code>codex mcp login ksh</code>
+                <code>codex mcp login ksh</code>。2026-11-28 に確かめました
               </li>
             </ul>
             <p>
