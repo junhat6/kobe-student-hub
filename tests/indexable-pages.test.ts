@@ -106,6 +106,12 @@ describe('listed public pages', () => {
 });
 
 describe('the list itself', () => {
+  it('index.html carries the Idea Boost link for crawlers that do not run JS (no nofollow)', () => {
+    expect(INDEX_HTML).toContain(
+      'href="https://ideaboost.dev/?utm_source=kobe-student-hub&amp;utm_medium=referral"',
+    );
+    expect(INDEX_HTML).not.toMatch(/ideaboost[^>]*nofollow/);
+  });
   it('index.html and public/_headers keep noindex as the default for every other page', () => {
     expect(INDEX_HTML).toMatch(META);
     const headers = readFileSync('public/_headers', 'utf8');

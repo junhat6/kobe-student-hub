@@ -25,7 +25,20 @@
     <title>学生の知恵と、つくる日々 | Kobe Student Hub</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- JS を実行しないクローラー向けの静的なリンク。React が描画すると #root ごと置き換わる（src/main.tsx のフッターと同じ文言） -->
+      <p class="footer-partner">
+        チームのアイデア出しを付箋と投票で進める無料ツール
+        <a
+          class="ext-link"
+          href="https://ideaboost.dev/?utm_source=kobe-student-hub&amp;utm_medium=referral"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+          >Idea Boost</a
+        >（運営：エンジニアファースト）
+      </p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
