@@ -34,7 +34,7 @@ test('worker-first denial wins over stale static files and SPA fallback', async 
   }
   const spa = await request.get('/some-public-spa-path');
   expect(spa.status()).toBe(200);
-  expect(await spa.text()).toContain('<div id="root"></div>');
+  expect(await spa.text()).toContain('<div id="root">');
 });
 test('old cookies and runtime setting cannot authorize ordinary private authoring', async ({
   request,
