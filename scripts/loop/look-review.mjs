@@ -12,7 +12,7 @@
 //   npm run look:review -- .look/x --focus "公開ボタンを押した後の流れ"
 //   npm run look:review -- <参考アプリの動画> --kind reference --focus "履歴の消し方"
 //   .look/ の外のファイルは人が撮ったもの（source human）とみなし、結果を公開しない扱いにする
-//   --model <id>    既定は LOOK_REVIEW_MODEL か gemini-3.8-flash-high（`agy models` で一覧）
+//   --model <id>    既定は LOOK_REVIEW_MODEL か gemini-4-neon-low（`agy models` で一覧）
 //
 // 結果は .look/review-<時刻>/review.json と review.md。標準出力にも review.md を出す。
 import { spawnSync } from 'node:child_process';
@@ -32,7 +32,7 @@ const VIDEO = new Set(['.mp4', '.mov', '.webm', '.m4v']);
 // agy の read_file は1ファイル 100MB で拒否する（2026-11-22 に 135MB で確認）。
 // 余裕を見て 90MB を超える動画と、agy が読めない形式は ffmpeg で 720px 幅の mp4 に縮める。
 const MAX_BYTES = 90 * 1024 * 1024;
-const DEFAULT_MODEL = process.env.LOOK_REVIEW_MODEL || 'gemini-3.8-flash-high';
+const DEFAULT_MODEL = process.env.LOOK_REVIEW_MODEL || 'gemini-4-neon-low';
 
 const args = process.argv.slice(2);
 const opt = { kind: 'hub', focus: '', source: null, model: DEFAULT_MODEL, timeout: 600 };

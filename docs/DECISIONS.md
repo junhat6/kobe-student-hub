@@ -375,7 +375,7 @@ Zenn・GitHub の型で、記事の本文にスクショを貼るかファイル
 
 1. **入口は1コマンド `ksh-video-review`。** Mac mini の `~/.local/bin` に置いたランチャ（元は `scripts/loop/ksh-video-review.sh`）が、origin/main の `scripts/loop/video-review.mjs`・[指示書](loop/prompts/video-review.md)・ux-rubric を一時ファイルに書き出して実行する。引数なしなら inbox のまだ見ていない動画を全部、パスを渡せば1本（inbox の外の動画は inbox に写す。Orca チャットの添付もそのまま渡せる）。理由：Muse の設定はこのリポジトリの外にあり、変わるたびに Muse を直さずに済むようにする。main の checkout は古いことがあるので、ksh tidy と同じく origin/main から読む。
 2. **観点は ux-rubric を正本にし、指示書には実機でしか出ないもの（キーボード・セーフエリア・タッチ・戻る・体感の待ち）と、非公開の情報が映ったら S1 だけを足す。** viewport で分かることは patrol・polish が拾うので、この係は深追いしない。
-3. **agy には、動画1本だけを置いた作業フォルダを見せ、読むことだけを許す**（`--sandbox`、`permissions.allow: read_file(*)`、`deny: command(*)`、`--json-schema` で所見を構造にする）。長辺 1280px 超・H.264 以外・40MB 超は 720px に縮める（agy は 1 ファイル 100MB で読むのを拒む）。モデルは gemini-4-argon-high、失敗したら gemini-3.8-flash-high。
+3. **agy には、動画1本だけを置いた作業フォルダを見せ、読むことだけを許す**（`--sandbox`、`permissions.allow: read_file(*)`、`deny: command(*)`、`--json-schema` で所見を構造にする）。長辺 1280px 超・H.264 以外・40MB 超は 720px に縮める（agy は 1 ファイル 100MB で読むのを拒む）。モデルは gemini-4-argon-high、失敗したら gemini-3.8-flash-high（12/1 に一覧から消え、12/3 に gemini-4-hydrogen-high → gemini-4-neon-high へ置き換えた）。
 4. **結果は動画の隣の `<動画>.review.md`／`.review.json` に置き、標準出力の最後に Muse がそのまま返せる短い要約を出す。** 会話 ID を残すので、オーナーの追加の質問は `--ask` で同じ会話に答えさせる。メールアドレス・ホームのパスは出力の全部に1か所で伏せる。
 5. **公開 Issue にするのはオーナーが頼んだときだけ（`--issues`、`loop:ux`、S1→P0・S2→P1）。** 動画の読み取りには見間違いが混じり（実在しない誤字、ローカルの 503 を S1 にした例）、実機の画面には非公開の情報が写りうるため。Issue の本文には「直す前に画面で再現を確かめる」を付ける。
 6. **手元の動画は 30 日で消す**（レビュー済みのものだけ。元は Drive にある）。
