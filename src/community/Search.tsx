@@ -1,3 +1,4 @@
+import { CardColumnsPicker, useCardColumns } from '../shared/CardColumnsPicker';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@base-ui/react/button';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -31,6 +32,7 @@ function FailedResults({ subject, retry }: { subject: string; retry: () => void 
 }
 
 export default function Search() {
+  const cardColumns = useCardColumns('search');
   const articles = useMemo(() => createPublicDiscoveryClient(fetch, 'ordinary'), []);
   const works = useMemo(() => createPublicWorksClient(fetch, 'ordinary'), []);
   const readArticles = useMemo(() => (signal: AbortSignal) => articles.read(signal), [articles]);
@@ -158,7 +160,7 @@ export default function Search() {
     !questionCards.length;
 
   return (
-    <section className="shell community-search">
+    <section className="shell community-search card-view">
       <div className="community-search-heading">
         <h1>記事・作品を探す</h1>
       </div>
@@ -204,6 +206,7 @@ export default function Search() {
             ))}
           </div>
         </fieldset>
+        <CardColumnsPicker columns={cardColumns.columns} choose={cardColumns.choose} />
       </div>
       {(tag || chips.length > 0) && (
         <div className="search-tag-chips" role="group" aria-label="記事のタグ">
@@ -287,7 +290,7 @@ export default function Search() {
             ) : articleState.value && articleCards.length > 0 ? (
               <section aria-label="記事の検索結果">
                 <h2 className={type === 'all' ? undefined : 'sr-only'}>記事</h2>
-                <div className="author-lab-cards">
+                <div className="card-columns" {...cardColumns.gridProps}>
                   {articleCards.map(({ entry, author }) => (
                     <PublicArticleCard
                       key={entry.id}
@@ -305,7 +308,7 @@ export default function Search() {
             ) : projectState.value && projectCards.length > 0 ? (
               <section aria-label="作品の検索結果" className="search-project-results">
                 <h2 className={type === 'all' ? undefined : 'sr-only'}>作品</h2>
-                <div className="author-lab-cards">
+                <div className="card-columns" {...cardColumns.gridProps}>
                   {projectCards.map(({ project, author }) => (
                     <PublicProjectCard
                       key={project.id}

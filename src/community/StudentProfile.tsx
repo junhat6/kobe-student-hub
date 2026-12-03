@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from 'react';
+import { CardColumnsPicker, useCardColumns } from '../shared/CardColumnsPicker';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { createPublicStudentClient } from './student-client';
 import { usePublicRead, ReadFailure, ReadMissing } from './public-read';
@@ -29,6 +30,19 @@ type Person = {
  * A public author page laid out like the profile pages students already use (GitHub, Zenn):
  * the person on the left, their activity in tabs on the right. Nothing here is new UI to learn.
  */
+/** The column choice made in the tab row, passed down to whichever tab's list is open. */
+const StudentGridContext = createContext<ReturnType<typeof useCardColumns>['gridProps'] | null>(
+  null,
+);
+function StudentCards({ children }: { children: ReactNode }) {
+  const gridProps = useContext(StudentGridContext);
+  return (
+    <div className="card-columns" {...gridProps}>
+      {children}
+    </div>
+  );
+}
+
 function ProfileLayout({
   id,
   view,
@@ -49,6 +63,7 @@ function ProfileLayout({
   children: ReactNode;
 }) {
   const { viewer } = useViewer();
+  const cardColumns = useCardColumns('student');
   const reportRisk = useUnsavedNavigation(
     '未送信の通報、または結果を確認中の操作があります。画面を離れると手元の入力は失われます。移動しますか？',
   );
@@ -118,21 +133,28 @@ function ProfileLayout({
           </div>
         )}
       </aside>
-      <div className="profile-main">
+      <div className="profile-main card-view">
         {counts && <ActivityGrass id={person.id} />}
-        <nav aria-label="投稿者の活動" className="profile-tabs">
-          {tabs.map((tab) => (
-            <Link key={tab.view} to={tab.to} aria-current={view === tab.view ? 'page' : undefined}>
-              <Icon name={tab.icon} size={16} />
-              {tab.label}
-              {tab.count !== null && (
-                <span className="profile-tab-count" aria-hidden="true">
-                  {tab.count}
-                </span>
-              )}
-            </Link>
-          ))}
-        </nav>
+        <div className="profile-tabs-row">
+          <nav aria-label="投稿者の活動" className="profile-tabs">
+            {tabs.map((tab) => (
+              <Link
+                key={tab.view}
+                to={tab.to}
+                aria-current={view === tab.view ? 'page' : undefined}
+              >
+                <Icon name={tab.icon} size={16} />
+                {tab.label}
+                {tab.count !== null && (
+                  <span className="profile-tab-count" aria-hidden="true">
+                    {tab.count}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+          <CardColumnsPicker columns={cardColumns.columns} choose={cardColumns.choose} />
+        </div>
         <h2 className="sr-only">
           {view === 'articles'
             ? '公開している記事'
@@ -140,7 +162,9 @@ function ProfileLayout({
               ? '公開している作品'
               : 'いいねした記事'}
         </h2>
-        {children}
+        <StudentGridContext.Provider value={cardColumns.gridProps}>
+          {children}
+        </StudentGridContext.Provider>
       </div>
     </div>
   );
@@ -148,11 +172,11 @@ function ProfileLayout({
 
 function LikeList({ entries }: { entries: PublicLikedArticles['entries'] }) {
   return entries.length ? (
-    <div className="author-lab-cards">
+    <StudentCards>
       {entries.map((entry) => (
         <PublicArticleCard key={entry.id} entry={entry} surface="ordinary" inTypedList />
       ))}
-    </div>
+    </StudentCards>
   ) : (
     <p className="profile-empty">いいねした記事はまだありません。</p>
   );
@@ -252,20 +276,20 @@ export default function StudentProfile({
         <LikedArticles id={id} />
       ) : view === 'articles' ? (
         entries.length ? (
-          <div className="author-lab-cards">
+          <StudentCards>
             {entries.map((entry) => (
               <PublicArticleCard key={entry.id} entry={entry} surface="ordinary" inTypedList />
             ))}
-          </div>
+          </StudentCards>
         ) : (
           <p className="profile-empty">公開している記事はまだありません。</p>
         )
       ) : projects.length ? (
-        <div className="author-lab-cards">
+        <StudentCards>
           {projects.map((project) => (
             <PublicProjectCard key={project.id} project={project} surface="ordinary" inTypedList />
           ))}
-        </div>
+        </StudentCards>
       ) : (
         <p className="profile-empty">公開している作品はまだありません。</p>
       )}

@@ -1,0 +1,159 @@
+/*
+ * Viewer-chosen card columns (owner request 2026-12-03). The list's own width, not the window,
+ * decides between the wide set (2/3/4) and the narrow set (1/2): the profile column beside the
+ * person card is narrow even on a PC. Below 600px a fourth card would be under 140px wide.
+ */
+.card-view {
+  container: card-view / inline-size;
+}
+/* The attribute raises the rule above a list's own grid (.bookmark-grid's auto-fill). */
+.card-columns[data-cols] {
+  --card-cols: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--card-cols), minmax(0, 1fr));
+  gap: 20px;
+}
+.card-columns[data-cols='2'] {
+  --card-cols: 2;
+}
+.card-columns[data-cols='3'] {
+  --card-cols: 3;
+}
+.card-columns[data-cols='4'] {
+  --card-cols: 4;
+  gap: 16px;
+}
+/* Each card measures itself, so the compact look follows the real card width at any count. */
+.card-columns > * {
+  container: card / inline-size;
+  min-width: 0;
+}
+
+.card-cols-picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line, #e3e8ee);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+/* Some screens style every button inside them (.community-search, .session-account); the doubled
+   class keeps this look above those generic rules wherever the picker is placed. */
+.card-cols-picker button.card-cols-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-muted, #66737f);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.card-cols-picker button.card-cols-btn:hover {
+  background: var(--tint, #f1f4f7);
+  color: var(--ink, #1c2530);
+}
+.card-cols-picker button.card-cols-btn[aria-pressed='true'] {
+  background: var(--accent-soft, #e7f1fc);
+  color: var(--accent-strong, #0b5cad);
+}
+.card-cols-picker button.card-cols-btn:focus-visible {
+  outline: 3px solid var(--focus, #1d6fd8);
+  outline-offset: 1px;
+}
+.card-cols-icon {
+  fill: currentColor;
+}
+.card-cols-narrow {
+  display: none !important;
+}
+
+@container card-view (max-width: 599px) {
+  .card-cols-wide {
+    display: none !important;
+  }
+  .card-cols-narrow {
+    display: inline-flex !important;
+  }
+  .card-columns[data-cols-narrow='1'] {
+    --card-cols: 1;
+    gap: 16px;
+  }
+  .card-columns[data-cols-narrow='2'] {
+    --card-cols: 2;
+    gap: 12px;
+  }
+}
+
+/* A narrow card (4 across, or 2 on a phone): smaller type and padding, the title kept to three
+   lines, and the author's department dropped; the name, picture and date stay. Scoped to the
+   list (one class more) so it outranks the card's own sheets, whatever order they load in. */
+@container card (max-width: 260px) {
+  .card-columns .content-card .content-card-body {
+    gap: 6px;
+    padding: 10px 12px 12px;
+  }
+  .card-columns .content-card .content-card-meta {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .card-columns .content-card h2,
+  .card-columns .content-card h3,
+  .card-columns .content-card.author-lab-card h3 {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .card-columns .content-card h2 > a,
+  .card-columns .content-card h3 > a,
+  .card-columns .content-card.author-lab-card h3 > a {
+    display: inline;
+  }
+  .card-columns .content-card .content-card-foot {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-top: 8px;
+    font-size: 11px;
+  }
+  .card-columns .content-card .content-card-author,
+  .card-columns .content-card .content-card-author > span:last-child {
+    font-size: 12px;
+  }
+  .card-columns .content-card .content-card-author small {
+    display: none;
+  }
+  .card-columns .content-card .mini-avatar,
+  .card-columns .content-card .project-card-author > span:first-child {
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-cols-btn {
+    transition: none;
+  }
+}
+
+/* A row of its own, right above the list, where a heading row has no room for the picker. */
+.card-view-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}

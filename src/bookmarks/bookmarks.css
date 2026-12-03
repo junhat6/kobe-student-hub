@@ -117,3 +117,15 @@
   justify-content: center;
   margin-top: 20px;
 }
+/* 「自分だけに表示」 on the left, the column picker on the right, above the list. */
+.bookmarks-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 16px;
+}
+.bookmarks-bar > .bookmarks-private {
+  margin: 0;
+}

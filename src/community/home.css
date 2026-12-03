@@ -213,3 +213,24 @@
   color: var(--ink-soft);
   font-size: 14px;
 }
+/* The order switch and the column picker share the right side of the heading row. */
+.home-section-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+/* Narrow: the picker climbs beside the 「記事」 heading and the order switch takes the next line,
+   so the picker does not cost a row of its own. */
+@container card-view (max-width: 599px) {
+  .home-section-tools {
+    display: contents;
+  }
+  .home-section-tools > .card-cols-picker {
+    order: 1;
+  }
+  .home-section-tools > .discovery-views {
+    order: 2;
+  }
+}

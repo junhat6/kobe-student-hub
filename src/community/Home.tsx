@@ -1,3 +1,4 @@
+import { CardColumnsPicker, useCardColumns } from '../shared/CardColumnsPicker';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@base-ui/react/button';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -122,6 +123,7 @@ export default function Home() {
   const query = params.get('q') ?? '';
   const normalized = query.trim().normalize('NFKC').toLocaleLowerCase('ja');
   const [view, setView] = useState<View>('recent');
+  const cardColumns = useCardColumns('home');
   const [selectedTag, setSelectedTag] = useState('');
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -152,21 +154,24 @@ export default function Home() {
       {session === 'absent' && <SignedOutBand />}
       {value && settled && <AreaEntrance count={areaEntranceCount(value.recent)} />}
       {settled && <WeeklyTopic signedIn={viewer.status === 'signed-in' || session === 'present'} />}
-      <section className="shell home-section" aria-labelledby="home-articles-title">
+      <section className="shell home-section card-view" aria-labelledby="home-articles-title">
         <div className="home-section-head">
           <h2 id="home-articles-title">記事</h2>
-          <div className="segmented discovery-views" aria-label="記事の並び方">
-            {(
-              [
-                ['recent', '新着'],
-                ['popular', '人気'],
-                ['recommended', 'タグからおすすめ'],
-              ] as const
-            ).map(([key, label]) => (
-              <Button key={key} aria-pressed={view === key} onClick={() => setView(key)}>
-                {label}
-              </Button>
-            ))}
+          <div className="home-section-tools">
+            <div className="segmented discovery-views" aria-label="記事の並び方">
+              {(
+                [
+                  ['recent', '新着'],
+                  ['popular', '人気'],
+                  ['recommended', 'タグからおすすめ'],
+                ] as const
+              ).map(([key, label]) => (
+                <Button key={key} aria-pressed={view === key} onClick={() => setView(key)}>
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <CardColumnsPicker columns={cardColumns.columns} choose={cardColumns.choose} />
           </div>
         </div>
         {view === 'recommended' && tags.length > 0 && (
@@ -194,7 +199,11 @@ export default function Home() {
         {failed ? (
           <ReadFailure subject="記事一覧" retry={retry} />
         ) : !value || !settled ? (
-          <LoadingSkeleton shape="cards" label="記事を読み込んでいます…" />
+          <LoadingSkeleton
+            shape="cards"
+            label="記事を読み込んでいます…"
+            columns={cardColumns.gridProps}
+          />
         ) : !value.recent.length ? (
           <div className="empty home-empty">
             <EmptySprout />
@@ -225,7 +234,7 @@ export default function Home() {
             {query && <Button onClick={() => setParams({})}>検索を解除</Button>}
           </div>
         ) : (
-          <div className="card-grid">
+          <div className="card-columns" {...cardColumns.gridProps}>
             {cards.map((card) => (
               <PublicArticleCard
                 key={card.entry.id}

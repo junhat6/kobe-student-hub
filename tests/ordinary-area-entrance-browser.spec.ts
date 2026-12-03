@@ -38,7 +38,7 @@ async function published(page: Page) {
 async function home(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '記事', exact: true })).toBeVisible();
-  await expect(page.locator('.card-grid').first()).toBeVisible();
+  await expect(page.locator('.card-columns').first()).toBeVisible();
 }
 
 test('the 北野川線沿い meal entrance is hidden at two articles and leads to the area at three', async ({
