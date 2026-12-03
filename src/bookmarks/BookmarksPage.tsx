@@ -1,3 +1,4 @@
+import { CardColumnsPicker, useCardColumns } from '../shared/CardColumnsPicker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@base-ui/react/button';
@@ -25,6 +26,7 @@ function OwnBookmarks({ csrfToken, fetcher }: { csrfToken: string; fetcher: type
     [next, setNext] = useState<number | null>(null),
     [failed, setFailed] = useState(false),
     [busy, setBusy] = useState(false);
+  const cardColumns = useCardColumns('bookmarks');
   const mounted = useRef(true);
   const load = useCallback(
     async (offset: number, signal?: AbortSignal) => {
@@ -58,11 +60,16 @@ function OwnBookmarks({ csrfToken, fetcher }: { csrfToken: string; fetcher: type
     }
   }
   return (
-    <section aria-label="自分のブックマーク" className="bookmarks">
-      <p className="bookmarks-private">
-        <Icon name="lock" size={16} />
-        自分だけに表示
-      </p>
+    <section aria-label="自分のブックマーク" className="bookmarks card-view">
+      <div className="bookmarks-bar">
+        <p className="bookmarks-private">
+          <Icon name="lock" size={16} />
+          自分だけに表示
+        </p>
+        {entries && entries.length > 0 && (
+          <CardColumnsPicker columns={cardColumns.columns} choose={cardColumns.choose} />
+        )}
+      </div>
       {failed && (
         <p role="status" className="bookmarks-status">
           ブックマークを読み込めませんでした。
@@ -73,7 +80,7 @@ function OwnBookmarks({ csrfToken, fetcher }: { csrfToken: string; fetcher: type
       )}
       {entries ? (
         entries.length ? (
-          <ul className="bookmark-grid">
+          <ul className="bookmark-grid card-columns" {...cardColumns.gridProps}>
             {entries.map((entry) => (
               <li key={entry.kind + ':' + entry.contentId} className="bookmark-item">
                 {entry.title === null ? (
@@ -131,7 +138,8 @@ function OwnBookmarks({ csrfToken, fetcher }: { csrfToken: string; fetcher: type
 }
 export default function BookmarksPage() {
   return (
-    <section className="account-page">
+    // Wide like the other list screens, so the 2/3/4 column choice has room (owner 2026-12-03).
+    <section className="account-page account-page-wide">
       <Breadcrumbs items={[...MY_PAGE_TRAIL, { label: 'ブックマーク' }]} />
       <AccountSessionBoundary
         title="ブックマーク"

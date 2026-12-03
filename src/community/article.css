@@ -558,9 +558,45 @@
   color: var(--ink);
   border-bottom-color: var(--accent-strong);
 }
-.profile-main .author-lab-cards {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+/* The tabs and the column picker share one row; the tabs scroll on their own when it is narrow. */
+.profile-tabs-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 0 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-tabs-row > .profile-tabs {
+  flex: 1;
+  min-width: 0;
+  /* Overlap the row's line by 1px so the open tab's underline sits on it, as before. */
+  margin: 0 0 -1px;
+  border-bottom: 0;
+}
+.profile-tabs-row > .profile-tabs a {
+  margin-bottom: 0;
+}
+.profile-tabs-row > .card-cols-picker {
+  margin-bottom: 6px;
+}
+/* Narrow: all three tabs keep the full width, and the picker moves under them on the right. */
+@container card-view (max-width: 599px) {
+  .profile-tabs-row {
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    border-bottom: 0;
+  }
+  .profile-tabs-row > .profile-tabs {
+    flex-basis: 100%;
+    margin: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .profile-tabs-row > .profile-tabs a {
+    margin-bottom: -1px;
+  }
+  .profile-tabs-row > .card-cols-picker {
+    margin: 0 0 0 auto;
+  }
 }
 .profile-empty {
   padding: 40px 0;

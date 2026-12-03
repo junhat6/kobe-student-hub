@@ -1,3 +1,4 @@
+import { CardColumnsPicker, useCardColumns } from '../shared/CardColumnsPicker';
 import AiDisclosureMark from '../shared/AiDisclosureMark';
 import { RecordReadingHistory } from '../history/RecordReadingHistory';
 import { useMemo } from 'react';
@@ -26,18 +27,28 @@ function Works() {
   const client = useMemo(() => createPublicWorksClient(fetch, 'ordinary'), []);
   const read = useMemo(() => (signal: AbortSignal) => client.read(signal), [client]);
   const { value, failed, retry } = usePublicRead('works', read);
+  const cardColumns = useCardColumns('works');
   return (
-    <section className="shell profile-page">
+    <section className="shell profile-page card-view">
       <div className="section-top">
         <h1>学生の作品</h1>
         <Link className="primary" to="/works/new">
           作品を登録する
         </Link>
       </div>
+      {value && value.cards.length > 0 && (
+        <div className="card-view-bar">
+          <CardColumnsPicker columns={cardColumns.columns} choose={cardColumns.choose} />
+        </div>
+      )}
       {failed ? (
         <ReadFailure subject="作品一覧" retry={retry} />
       ) : !value ? (
-        <LoadingSkeleton shape="cards" label="作品を読み込んでいます…" />
+        <LoadingSkeleton
+          shape="cards"
+          label="作品を読み込んでいます…"
+          columns={cardColumns.gridProps}
+        />
       ) : !value.cards.length ? (
         <div className="empty">
           <EmptySprout />
@@ -49,7 +60,7 @@ function Works() {
         </div>
       ) : (
         <>
-          <div className="author-lab-cards">
+          <div className="card-columns" {...cardColumns.gridProps}>
             {value.cards.map(({ project, author }) => (
               <PublicProjectCard
                 key={project.id}

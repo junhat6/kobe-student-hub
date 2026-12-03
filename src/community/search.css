@@ -188,3 +188,7 @@
   min-height: 44px;
   color: var(--accent-strong, #1659c7);
 }
+/* The column picker sits at the right end of the type row, above the results. */
+.community-search-filters > .card-cols-picker {
+  margin-left: auto;
+}

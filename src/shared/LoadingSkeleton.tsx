@@ -14,7 +14,10 @@ export default function LoadingSkeleton({
   count = 3,
   announce = true,
   className,
+  columns,
 }: {
+  /** A card list's chosen columns (useCardColumns().gridProps), so the wait has the same grid. */
+  columns?: { 'data-cols': number; 'data-cols-narrow': number };
   shape: Shape;
   label: string;
   count?: number;
@@ -24,7 +27,7 @@ export default function LoadingSkeleton({
   const items = Array.from({ length: count }, (_, index) => index);
   const body =
     shape === 'cards' ? (
-      <div className="card-grid skeleton-cards">
+      <div className={(columns ? 'card-columns' : 'card-grid') + ' skeleton-cards'} {...columns}>
         {items.map((key) => (
           <div key={key} className="skeleton-block skeleton-card" />
         ))}
