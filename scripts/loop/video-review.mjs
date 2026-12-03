@@ -37,7 +37,7 @@ const HOME = homedir();
 const INBOX = resolve(process.env.KSH_VIDEO_INBOX || join(HOME, 'video-inbox'));
 const WORK = join(INBOX, '.work');
 const REPO = process.env.KSH_REPO || join(HOME, 'ghq/github.com/junhat6/kobe-student-hub');
-const MODELS = (process.env.KSH_VIDEO_MODELS || 'gemini-4-argon-high,gemini-3.8-flash-high').split(
+const MODELS = (process.env.KSH_VIDEO_MODELS || 'gemini-4-hydrogen-high,gemini-4-neon-high').split(
   ',',
 );
 const TIMEOUT_S = Number(process.env.KSH_VIDEO_TIMEOUT_SECONDS || 1200);
