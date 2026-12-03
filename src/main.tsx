@@ -262,12 +262,30 @@ function App() {
           {accountUiEnabled && <Link to="/guide#disclaimer">免責事項</Link>}
           {authoringUiEnabled && <Link to="/agents">自分のAIエージェントと使う</Link>}
         </nav>
+        <p className="footer-partner">
+          チームのアイデア出しを付箋と投票で進める無料ツール{' '}
+          <IdeaBoostLink>Idea Boost</IdeaBoostLink>（運営：エンジニアファースト）
+        </p>
         <span>
           運営：Kobe Student Hub 運営委員会 · 学校公式サービスではありません ·
           掲載内容は各投稿者によるもので、正確性を保証しません
         </span>
       </footer>
     </>
+  );
+}
+const IDEA_BOOST_URL = 'https://ideaboost.dev/?utm_source=kobe-student-hub&utm_medium=referral';
+function IdeaBoostLink({ children }: { children: React.ReactNode }) {
+  return (
+    <a
+      className="ext-link"
+      href={IDEA_BOOST_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+    >
+      {children}
+    </a>
   );
 }
 const entryPath = (e: Entry) => `/${e.kind === 'article' ? 'articles' : 'projects'}/${e.id}`;
@@ -551,6 +569,12 @@ function Feed({ catalog }: { catalog: Catalog }) {
               </Button>
             ))}
           </div>
+          {tag === 'チーム制作' && (
+            <p className="tag-note">
+              付箋と投票でアイデア出しができるツール <IdeaBoostLink>Idea Boost</IdeaBoostLink>
+              （別サービス）もあります。
+            </p>
+          )}
           {tag && (
             <p className="selected-tag">
               # {tag}

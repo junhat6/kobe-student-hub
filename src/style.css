@@ -1420,3 +1420,15 @@ footer > a {
 .nowrap {
   white-space: nowrap;
 }
+
+.ext-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+}
+.tag-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
