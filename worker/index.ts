@@ -23,7 +23,7 @@ import { signedInGate } from './link-preview-gate';
 import { drainSearchVectors, syncSearchVectors } from './search-index';
 import type { SearchBindings } from './search';
 import type { AiAssistBindings } from './ai-assist';
-import { pruneAiAssistUsage } from './ai-assist-prune';
+import { pruneAiAssistUsage } from './ai-assist-usage';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
 import {
   AGENT_MCP_RELEASE_ENABLED,

@@ -47,13 +47,14 @@ const inventory: Record<string, Inventory> = {
     },
     public: { readPublicPaths: 3 },
   },
-  // AI writing help (DECISIONS 2026-12-07): reserving a call is participation; the refusal
-  // reason and the measured amount are the caller's own row under its live session.
+  // AI writing help (DECISIONS 2026-12-07): reserving a call (and its estimated amount) is
+  // participation; the refusal reason is the caller's own row under its live session. Settling the
+  // estimate after the model answers is in worker/ai-assist-usage.ts and keyed by the reserved row,
+  // so a sign-out while waiting cannot drop the measured amount.
   'ai-assist': {
     className: 'AiAssistStore',
     private: {
       reserve: ['student', 'base'],
-      record: ['base'],
     },
   },
   // #362: the owner's 「AI による生成」 level. Choosing is participation; reading is the owner's.
@@ -619,10 +620,10 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 176 private SQL sites (125 base, 50 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 175 private SQL sites (124 base, 50 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(176);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(125);
+    expect(guards).toHaveLength(175);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(124);
     expect(guards.filter((guard) => guard === 'student')).toHaveLength(50);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(

@@ -3,7 +3,12 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFileSync, readdirSync } from 'node:fs';
 import { workerModules } from './helpers/worker-modules';
 import { AI_ASSIST_DAILY_CALLS } from '../src/shared/ai-assist';
-import { AI_ASSIST_DAILY_NEURONS, splitDraft, utcDay } from '../worker/ai-assist';
+import {
+  AI_ASSIST_DAILY_NEURONS,
+  AI_ASSIST_PERSON_DAILY_NEURONS,
+  splitDraft,
+  utcDay,
+} from '../worker/ai-assist';
 
 // AI の書く手伝い（DECISIONS 2026-12-07）：本人・在籍・回数・全体の量・入力の形・送ったものを残さないこと。
 const O = 'https://app.example.invalid',
@@ -249,6 +254,22 @@ describe('AI の書く手伝い', () => {
     expect((await ask('draft', { source: MEMO }, 1)).status).toBe(200);
   });
 
+  it('1 人 1 日の量を超えそうなら、AI を呼ばずに 409 ai_limit', async () => {
+    await (
+      await db()
+    )
+      .prepare('INSERT INTO ai_assist_usage(day,account_id,calls,neurons) VALUES(?,?,1,?)')
+      .bind(utcDay(NOW), 'account-0', AI_ASSIST_PERSON_DAILY_NEURONS - 1)
+      .run();
+    const before = (await fixture<{ calls: number }>('state')).calls;
+    expect(await ask('draft', { source: MEMO })).toEqual({
+      status: 409,
+      value: { error: 'ai_limit' },
+    });
+    expect((await fixture<{ calls: number }>('state')).calls).toBe(before);
+    expect((await ask('draft', { source: MEMO }, 1)).status).toBe(200);
+  });
+
   it('サイト全体の 1 日の量を超えたら 409 ai_busy', async () => {
     await (
       await db()
@@ -264,7 +285,7 @@ describe('AI の書く手伝い', () => {
     expect((await fixture<{ calls: number }>('state')).calls).toBe(before);
   });
 
-  it('AI が失敗したら 503 で、回数を戻す', async () => {
+  it('AI を呼んだ後の失敗は 503。課金されうるので回数と見積もりの量は残す', async () => {
     await mf.dispatchFetch(O + '/fixture/mode?mode=fail');
     expect((await ask('draft', { source: MEMO })).status).toBe(503);
     await mf.dispatchFetch(O + '/fixture/mode?mode=garbage');
@@ -275,7 +296,9 @@ describe('AI の書く手伝い', () => {
       .prepare('SELECT calls,neurons FROM ai_assist_usage WHERE account_id=?')
       .bind('account-0')
       .first();
-    expect(row).toEqual({ calls: 0, neurons: 3 });
+    // 応答なし（fail）は見積もりのまま、形にならない答え（garbage）は実際の 3 を数える。
+    expect(row!.calls).toBe(2);
+    expect(row!.neurons as number).toBeGreaterThan(3 + 50);
   });
 
   it('在籍期間の外では使えない', async () => {

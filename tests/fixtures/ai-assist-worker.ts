@@ -1,5 +1,5 @@
 import { createAiAssistHandler } from '../../worker/ai-assist';
-import { pruneAiAssistUsage } from '../../worker/ai-assist-prune';
+import { pruneAiAssistUsage } from '../../worker/ai-assist-usage';
 import { createFixtureSession } from '../helpers/coordinated-fixture';
 import { ArticlePublicationStore } from '../../worker/publication';
 import { PrivateDraftStore } from '../../worker/drafts';

@@ -14,15 +14,17 @@ import {
 
 /** Why an AI request failed, in words the screen shows as they are. */
 export class AiAssistError extends Error {
-  constructor(readonly reason: 'limit' | 'busy' | 'signed-out' | 'unavailable') {
+  constructor(readonly reason: 'limit' | 'busy' | 'signed-out' | 'not-enrolled' | 'unavailable') {
     super(
       reason === 'limit'
-        ? '今日の AI の利用回数が上限に達しました。午前 9 時以降にまた使えます。'
+        ? '今日の AI の利用上限に達しました。午前 9 時以降にまた使えます。'
         : reason === 'busy'
           ? 'サイト全体の今日の AI 利用が上限に達しました。午前 9 時以降にまた使えます。'
           : reason === 'signed-out'
             ? 'ログインの有効期限が切れました。もう一度ログインしてからお試しください。'
-            : 'AI が応答できませんでした。少し時間をおいて、もう一度お試しください。',
+            : reason === 'not-enrolled'
+              ? 'AI の機能は、在学中の学生だけが使えます。'
+              : 'AI が応答できませんでした。少し時間をおいて、もう一度お試しください。',
     );
     this.name = 'AiAssistError';
   }
@@ -56,14 +58,14 @@ export function createAiAssistClient(csrfToken: string, fetcher: typeof fetch = 
     let answer: { status: number; value: unknown };
     try {
       answer = await readBoundedJsonResponse(`${AI_ASSIST_PATH}/${feature}`, {
-        statuses: [200, 409],
+        statuses: [200, 403, 409],
         fetcher,
         credentials: 'same-origin',
         method: 'POST',
         body,
         csrf: csrfToken,
         maxBytes: 64 * 1024,
-        timeoutMs: 45000,
+        timeoutMs: 55000,
         ...(signal ? { signal } : {}),
       });
     } catch (error) {
@@ -71,6 +73,7 @@ export function createAiAssistClient(csrfToken: string, fetcher: typeof fetch = 
       throw new AiAssistError(kind === 'signed-out' ? 'signed-out' : 'unavailable');
     }
     const value = answer.value;
+    if (answer.status === 403) throw new AiAssistError('not-enrolled');
     if (answer.status === 409)
       throw new AiAssistError(
         (value as { error?: unknown } | null)?.error === 'ai_busy' ? 'busy' : 'limit',
