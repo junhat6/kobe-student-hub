@@ -31,8 +31,11 @@ export interface BodyEditorHandle {
   /** Current editor text (line breaks are LF). */
   text(): string | null;
   select(start: number, end: number): void;
-  /** Shows an uploading icon at `at` without touching the Markdown; returns its token (#351). */
-  markUpload(at: number): number;
+  /**
+   * Shows an uploading mark at `at` without touching the Markdown; returns its token (#351).
+   * With `preview` (an object URL of the file), the picture itself shows while it is saved.
+   */
+  markUpload(at: number, preview?: string): number;
   /** Removes the icon and returns where it ended up after the edits made meanwhile. */
   takeUpload(token: number): number | null;
 }
@@ -41,18 +44,30 @@ export interface BodyEditorHandle {
  * A pasted or dropped image is saved before its line is written, so the saved Markdown never holds
  * a placeholder; the icon is a decoration that follows the text edited around it (#351).
  */
-const addUpload = StateEffect.define<{ token: number; at: number }>();
+const addUpload = StateEffect.define<{ token: number; at: number; preview?: string }>();
 const dropUpload = StateEffect.define<number>();
 class UploadWidget extends WidgetType {
-  eq() {
-    return true;
+  constructor(readonly preview?: string) {
+    super();
+  }
+  eq(other: UploadWidget) {
+    return other.preview === this.preview;
   }
   toDOM() {
     const icon = document.createElement('span');
     icon.className = 'editor-upload-pending';
     icon.setAttribute('role', 'img');
     icon.setAttribute('aria-label', '画像を保存中');
-    return icon;
+    if (!this.preview) return icon;
+    // Zenn・GitHub show the pasted picture at once; the line is written only after it is saved.
+    const box = document.createElement('span');
+    box.className = 'editor-upload-preview';
+    const image = document.createElement('img');
+    image.src = this.preview;
+    image.alt = '';
+    box.appendChild(image);
+    box.appendChild(icon);
+    return box;
   }
   ignoreEvent() {
     return true;
@@ -67,7 +82,7 @@ const uploads = StateField.define<DecorationSet>({
         next = next.update({
           add: [
             Decoration.widget({
-              widget: new UploadWidget(),
+              widget: new UploadWidget(effect.value.preview),
               side: 1,
               token: effect.value.token,
             }).range(effect.value.at),
@@ -266,7 +281,7 @@ const BodyEditor = forwardRef<
           scrollIntoView: true,
         });
       },
-      markUpload(at) {
+      markUpload(at, preview) {
         const token = ++uploadToken.current;
         const current = view.current;
         if (current)
@@ -274,6 +289,7 @@ const BodyEditor = forwardRef<
             effects: addUpload.of({
               token,
               at: Math.min(Math.max(at, 0), current.state.doc.length),
+              ...(preview ? { preview } : {}),
             }),
           });
         return token;
