@@ -202,6 +202,8 @@ test('"許可しない" sends the agent back without a code and leaves no connec
   await page.getByRole('button', { name: '許可しない', exact: true }).click();
   await expect.poll(() => callback?.searchParams.get('error') ?? null).toBe('access_denied');
   expect(callback!.searchParams.has('code')).toBe(false);
+  // Let the redirect to the agent finish first; otherwise it interrupts the next goto.
+  await page.waitForURL(REDIRECT + '**');
   await page.goto('/account');
   const connections = page.getByRole('region', { name: 'AIエージェントとの接続' });
   await expect(connections).toContainText('接続中のAIエージェントはありません');
