@@ -67,7 +67,7 @@ test('a student drafts from a memo, takes suggestions, uses the slash menu, and 
     .fill(
       'Unity 2D で壁に張り付く。velocity いじっても駄目。摩擦 0 の PhysicsMaterial2D を壁にだけ付けたら直った',
     );
-  await expect(panel).toContainText('AI（Cloudflare Workers AI）に送ります');
+  await expect(panel).toContainText('AI（Cloudflare Workers AI）に送られます');
   await shot(page, info, '02-memo');
   await panel.getByRole('button', { name: '下書きを作る', exact: true }).click();
   const body = page.getByLabel('Markdown本文', { exact: true });
