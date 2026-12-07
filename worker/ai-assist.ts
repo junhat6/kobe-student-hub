@@ -39,13 +39,12 @@ const NEURONS_PER_OUTPUT_TOKEN = 50488 / 1e6;
 const AI_TIMEOUT_MS = 35000;
 
 /**
- * 呼ぶ前に足しておく最悪の見積もり。日本語は 1 文字 1 token 前後なので 1.5 倍で見て、出力は上限まで出たとみなす。
- * 応答の後で実際の値に差し替える（AiAssistUsage.settle）。応答が来なくても見積もりは残る。
+ * 呼ぶ前に足しておく最悪の見積もり。tokenizer はバイト単位なので、入力の token は UTF-8 のバイト数を超えない。
+ * 出力は上限まで出たとみなす。応答の後で実際の値に差し替える（settleAiAssistUsage）。応答が来なくても見積もりは残る。
  */
-export function estimateNeurons(inputChars: number, maxTokens: number) {
-  return (
-    Math.ceil(inputChars * 1.5) * NEURONS_PER_INPUT_TOKEN + maxTokens * NEURONS_PER_OUTPUT_TOKEN
-  );
+export const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
+export function estimateNeurons(inputBytes: number, maxTokens: number) {
+  return inputBytes * NEURONS_PER_INPUT_TOKEN + maxTokens * NEURONS_PER_OUTPUT_TOKEN;
 }
 
 export interface AiAssistBindings {
@@ -71,7 +70,7 @@ export class AiAssistStore {
     const day = utcDay(p.nowMs);
     const row = await this.db
       .prepare(
-        `INSERT INTO ai_assist_usage(day,account_id,calls,neurons) SELECT ?,?,1,? WHERE ${writer} AND (SELECT COALESCE(SUM(neurons),0) FROM ai_assist_usage WHERE day=?)+?<=? ON CONFLICT(day,account_id) DO UPDATE SET calls=calls+1,neurons=neurons+excluded.neurons WHERE calls<? AND neurons+excluded.neurons<=? RETURNING calls`,
+        `INSERT INTO ai_assist_usage(day,account_id,calls,neurons) SELECT ?,?,1,? WHERE ${writer} AND (SELECT COALESCE(SUM(neurons),0) FROM ai_assist_usage WHERE day=?)+?<=? AND ?<=? ON CONFLICT(day,account_id) DO UPDATE SET calls=calls+1,neurons=neurons+excluded.neurons WHERE calls<? AND neurons+excluded.neurons<=? RETURNING calls`,
       )
       .bind(
         day,
@@ -81,6 +80,8 @@ export class AiAssistStore {
         day,
         estimate,
         AI_ASSIST_DAILY_NEURONS,
+        estimate,
+        AI_ASSIST_PERSON_DAILY_NEURONS,
         AI_ASSIST_DAILY_CALLS,
         AI_ASSIST_PERSON_DAILY_NEURONS,
       )
@@ -248,8 +249,10 @@ export async function githubPullMaterial(
       .filter(Boolean);
     if (names.length) lines.push('変えたファイル：' + names.join('、'));
   }
-  return lines.join('\n');
+  return clip(lines.join('\n'), PR_MATERIAL_CHARS);
 }
+/** PR の材料の最大の長さ。予約の見積もりに、取れたときの最大として入れる。 */
+const PR_MATERIAL_CHARS = 7000;
 
 // ---- Workers AI ----
 
@@ -281,7 +284,8 @@ export async function runModel(
   const neurons =
     typeof usage.neurons === 'number'
       ? usage.neurons
-      : (Number(usage.prompt_tokens) || 0) * NEURONS_PER_INPUT_TOKEN +
+      : (Number(usage.prompt_tokens) || utf8Bytes(messages.map((m) => m.content).join(''))) *
+          NEURONS_PER_INPUT_TOKEN +
         (Number(usage.completion_tokens) || options.maxTokens) * NEURONS_PER_OUTPUT_TOKEN;
   const response = result?.response;
   if (typeof response === 'string') return { text: response, neurons };
@@ -341,11 +345,21 @@ export function explainContext(body: string, selection: string) {
   return plain.slice(from, from + 2400);
 }
 
+/** 区切りの文字列を、消した結果にまた現れなくなるまで消す（入れ子・空白・属性つきも）。 */
+function withoutDelimiters(text: string) {
+  const tag = /<\s*\/?\s*material\b[^>]*>/giu;
+  for (let before = ''; before !== text;) {
+    before = text;
+    text = text.replace(tag, '');
+  }
+  return text;
+}
+
 function messagesFor(input: AiAssistInput, extra: { pr?: string | null; article?: string }) {
   // 材料を区切りで囲む。材料の中の区切りの文字列は消して、囲みの外に出られないようにする。
   const user = (content: string): Message => ({
     role: 'user',
-    content: `<material>\n${content.replace(/<\/?material>/giu, '')}\n</material>`,
+    content: `<material>\n${withoutDelimiters(content)}\n</material>`,
   });
   switch (input.feature) {
     case 'draft':
@@ -504,11 +518,13 @@ export function createAiAssistHandler(
         if (!article) return error(404, 'not_found');
         extra.article = `記事のタイトル：${article.entry.title}\n\n記事の該当部分：\n${explainContext(article.entry.body, input.selection)}`;
       }
-      // PR の材料は予約の後で取りに行くので、取れたときの最大（本文 12,000 字ほど）を見積もりに入れておく。
-      const prSpare = input.feature === 'draft' && PR_URL.test(input.source) ? 12600 : 0;
+      // PR の材料は予約の後で取りに行くので、取れたときの最大（7,000 字・UTF-8 で 3 倍）を見積もりに入れておく。
+      const prSpare =
+        input.feature === 'draft' && PR_URL.test(input.source) ? (PR_MATERIAL_CHARS + 10) * 3 : 0;
+      const draftPlan = messagesFor(input, extra);
       const estimate = estimateNeurons(
-        messagesFor(input, extra).messages.reduce((n, m) => n + m.content.length, 0) + prSpare,
-        messagesFor(input, extra).maxTokens,
+        utf8Bytes(draftPlan.messages.map((m) => m.content).join('')) + prSpare,
+        draftPlan.maxTokens,
       );
       const day = utcDay(proof.nowMs);
       const reservation = await store.reserve(proof, estimate);
