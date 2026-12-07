@@ -173,3 +173,45 @@ test('the CodeMirror body passes axe and never scrolls the page sideways', async
   ).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('「/」 at a line start offers Markdown notations; a slash elsewhere and paths stay plain text', async ({
+  page,
+}) => {
+  await fresh(page);
+  const menu = page.locator('.cm-tooltip.slash-menu');
+  await page.keyboard.type('/');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('option')).toHaveCount(13);
+  // Romaji and English narrow the list as well as the Japanese names.
+  await page.keyboard.type('hyou');
+  await expect(menu.getByRole('option')).toHaveText(['表| |']);
+  await page.keyboard.press('Enter');
+  await expectBody(body(page), '| 項目 | 内容 |\n| --- | --- |\n| | |');
+  // The full-width slash an IME types works too; the cursor lands inside the notation.
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('／');
+  await page.keyboard.type('コード');
+  await expect(menu.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('ts');
+  await expectBody(body(page), /\n```ts\n\n```$/);
+  // Mid-line slashes and paths never open it, and Enter still ends the line.
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('a/b /usr/bin');
+  await expect(menu).toBeHidden();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/usr/bin');
+  await expect(menu).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expectBody(body(page), /\na\/b \/usr\/bin\n\/usr\/bin\n$/);
+  // Escape closes the menu and keeps the typed slash.
+  await page.keyboard.type('/');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expectBody(body(page), /\n\/$/);
+  const axe = await new AxeBuilder({ page }).include('.draft-editor').analyze();
+  expect(axe.violations).toEqual([]);
+});
