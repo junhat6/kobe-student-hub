@@ -6,7 +6,7 @@ Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents ma
 
 オーナーの依頼は「依存を最新のメジャー版に、TypeScript は 7 系（ネイティブ版）に」。`npm outdated` で見ると、メジャー版はすでに全部最新だった（TypeScript 7.0.2・Vite 8・Vitest 5・React 19.3・React Router 7・Playwright 1.65・Wrangler 4・Tailwind 4）。Dependabot のグループ更新（#400・#401）が毎週取り込んでいるため。残りの小さな更新は #402 で上げた。
 
-1. **TypeScript 7 は `typescript` パッケージの `tsc` をそのまま使う。** 7.0 からは `typescript` 自体がネイティブ版で、`tsgo`（`@typescript/native-preview`）への置き換えは要らない。ESLint・typescript-eslint は使っていないので、相性の問題は無い。Vite・Vitest は型チェックをせず変換だけするので TS の版に依らない。
+1. **TypeScript 7 は `typescript` パッケージの `tsc` をそのまま使う。** 7.0 からは `typescript` 自体がネイティブ版で、`tsgo`（`@typescript/native-preview`）への置き換えは要らない。ESLint・typescript-eslint は使っていないので、相性の問題は無い。TS 7 で廃止された `esModuleInterop`（常に有効）を tsconfig から外した。Vite・Vitest は型チェックをせず変換だけするので TS の版に依らない。
 2. **@codemirror/view は 6.43.15 に固定を続ける。** 6.44.2 でも `editor-codemirror.spec.ts` の「複数行を選んで打ち替えると末尾に改行が残る」が再現した（#306）。固定を外すと本文を打ち替えたときに改行が混ざる。上流の次の版で同じ spec を回して外す。
 3. **miniflare はベータ（5.x）を使い続ける。** npm の `latest` は 4.x だが、wrangler 4.171 が中で使うのが 5.x ベータで、テストの Miniflare と本番相当の workerd を同じ版にそろえるため。
 
