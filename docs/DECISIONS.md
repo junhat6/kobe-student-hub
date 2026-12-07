@@ -2,6 +2,14 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-12-07 — 依存のメジャー更新：すでに最新。TypeScript 7 は tsc のまま、@codemirror/view は固定を続ける（オーナー依頼）
+
+オーナーの依頼は「依存を最新のメジャー版に、TypeScript は 7 系（ネイティブ版）に」。`npm outdated` で見ると、メジャー版はすでに全部最新だった（TypeScript 7.0.2・Vite 8・Vitest 5・React 19.3・React Router 7・Playwright 1.65・Wrangler 4・Tailwind 4）。Dependabot のグループ更新（#400・#401）が毎週取り込んでいるため。残りの小さな更新は #402 で上げた。
+
+1. **TypeScript 7 は `typescript` パッケージの `tsc` をそのまま使う。** 7.0 からは `typescript` 自体がネイティブ版で、`tsgo`（`@typescript/native-preview`）への置き換えは要らない。ESLint・typescript-eslint は使っていないので、相性の問題は無い。Vite・Vitest は型チェックをせず変換だけするので TS の版に依らない。
+2. **@codemirror/view は 6.43.15 に固定を続ける。** 6.44.2 でも `editor-codemirror.spec.ts` の「複数行を選んで打ち替えると末尾に改行が残る」が再現した（#306）。固定を外すと本文を打ち替えたときに改行が混ざる。上流の次の版で同じ spec を回して外す。
+3. **miniflare はベータ（5.x）を使い続ける。** npm の `latest` は 4.x だが、wrangler 4.171 が中で使うのが 5.x ベータで、テストの Miniflare と本番相当の workerd を同じ版にそろえるため。
+
 ## 2026-12-01 — 「続けて投稿したくなる」仕組み：お題とテンプレート、公開直後のお祝い、いいねの知らせ（オーナー依頼）
 
 オーナーの言葉：「単純に記事アプリではなく、他のアプリを参考に、タネ（投稿）を作るのが楽になる仕組みと、出すのが楽しくなる仕組みが欲しい」。
