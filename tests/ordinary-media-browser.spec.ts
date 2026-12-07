@@ -68,7 +68,8 @@ async function attach(page: Page, mime: 'image/png' | 'image/jpeg', buffer: Buff
   const r = await response;
   expect(r.status()).toBe(201);
   const receipt = (await r.json()) as { id: string; width: number; height: number };
-  await expect(page.locator('.media-attachments img[src^="blob:"]')).toBeVisible();
+  // The newest attachment; an earlier one may already be shown (strict mode would see two).
+  await expect(page.locator('.media-attachments img[src^="blob:"]').last()).toBeVisible();
   return receipt;
 }
 test('real static CSP permits guarded private Blob images and explicit nocookie frames only after consent', async ({
