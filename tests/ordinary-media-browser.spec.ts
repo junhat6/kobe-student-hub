@@ -68,7 +68,8 @@ async function attach(page: Page, mime: 'image/png' | 'image/jpeg', buffer: Buff
   const r = await response;
   expect(r.status()).toBe(201);
   const receipt = (await r.json()) as { id: string; width: number; height: number };
-  await expect(page.locator('.media-attachments img[src^="blob:"]')).toBeVisible();
+  // The newest attachment; an earlier one may already be shown (strict mode would see two).
+  await expect(page.locator('.media-attachments img[src^="blob:"]').last()).toBeVisible();
   return receipt;
 }
 test('real static CSP permits guarded private Blob images and explicit nocookie frames only after consent', async ({
@@ -249,6 +250,14 @@ test('a pasted screenshot is saved privately and its line goes where it was past
     );
   }, Array.from(screen));
   await expect(body.getByRole('img', { name: '画像を保存中', exact: true })).toBeVisible();
+  // The pasted picture shows at once from a local object URL while it is saved.
+  const pending = body.locator('.editor-upload-preview img[src^="blob:"]');
+  await expect(pending).toBeVisible();
+  // AI_SHOTS=<dir> saves the screen for a report (fictional local data only).
+  if (process.env.AI_SHOTS)
+    await page.screenshot({
+      path: `${process.env.AI_SHOTS}/00-paste-preview-${test.info().project.name}.png`,
+    });
   await expectBody(body, before + rest);
   await body.pressSequentially('前に');
   release();
@@ -257,6 +266,7 @@ test('a pasted screenshot is saved privately and its line goes where it was past
   const { id } = (await r.json()) as { id: string };
   await expectBody(body, `${before}前に\n\n![画像](/api/media/${id})\n\n${rest}`);
   await expect(body.getByRole('img', { name: '画像を保存中', exact: true })).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(page.locator('.media-attachments img[src^="blob:"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
   const image = page.getByLabel('Markdownプレビュー', { exact: true }).locator('img[src^="blob:"]');

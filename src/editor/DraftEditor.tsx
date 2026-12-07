@@ -782,8 +782,9 @@ export default function DraftEditor({
   }
   /**
    * A pasted screenshot or dropped image is saved like 「画像を選ぶ」 and its line goes where it was
-   * put, as in Zenn・GitHub (#351). Until it is saved only an icon marks the place, so autosave
-   * never writes a half-made line; a refusal or failure leaves the body as it was.
+   * put, as in Zenn・GitHub (#351). Until it is saved the picture itself (a local object URL; nothing
+   * is sent for it) and a spinner mark the place, so autosave never writes a half-made line; a
+   * refusal or failure leaves the body as it was.
    */
   function pasteFiles(files: File[], at: number) {
     const media = mediaRef.current;
@@ -799,14 +800,19 @@ export default function DraftEditor({
       setPasteError(refused);
       return true;
     }
-    const tokens = files.map(() => area.markUpload(at));
+    const previews = files.map((file) => URL.createObjectURL(file));
+    const tokens = files.map((_, i) => area.markUpload(at, previews[i]));
     void (async () => {
       for (const [i, file] of files.entries()) {
         const result = await (mediaRef.current?.attach(file) ??
           Promise.resolve({ reason: '画像を保存できませんでした。' }));
         const field = bodyRef.current;
         const place = field?.takeUpload(tokens[i]) ?? null;
-        if (!mounted.current) return;
+        URL.revokeObjectURL(previews[i]);
+        if (!mounted.current) {
+          previews.slice(i + 1).forEach((url) => URL.revokeObjectURL(url));
+          return;
+        }
         if ('reason' in result) {
           setPasteError(result.reason);
           continue;

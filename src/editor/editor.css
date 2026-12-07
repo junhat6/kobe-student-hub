@@ -385,6 +385,26 @@
   padding: 0;
 }
 /* Where a pasted or dropped image will go while it is saved (#351). */
+.editor-body .editor-upload-preview {
+  position: relative;
+  display: inline-block;
+  margin: 4px 4px 4px 0;
+  vertical-align: middle;
+}
+.editor-body .editor-upload-preview img {
+  display: block;
+  max-width: min(240px, 60vw);
+  max-height: 160px;
+  border-radius: 6px;
+  opacity: 0.6;
+}
+.editor-body .editor-upload-preview .editor-upload-pending {
+  position: absolute;
+  top: calc(50% - 9px);
+  left: calc(50% - 9px);
+  margin: 0;
+  background: rgb(255 255 255 / 80%);
+}
 .editor-body .editor-upload-pending {
   display: inline-block;
   width: 14px;
