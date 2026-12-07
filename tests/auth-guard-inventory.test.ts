@@ -47,6 +47,15 @@ const inventory: Record<string, Inventory> = {
     },
     public: { readPublicPaths: 3 },
   },
+  // AI writing help (DECISIONS 2026-12-07): reserving a call is participation; the refusal
+  // reason and the measured amount are the caller's own row under its live session.
+  'ai-assist': {
+    className: 'AiAssistStore',
+    private: {
+      reserve: ['student', 'base'],
+      record: ['base'],
+    },
+  },
   // #362: the owner's 「AI による生成」 level. Choosing is participation; reading is the owner's.
   // The public lookup returns only the level of ids already read through the public bounds.
   'ai-disclosures': {
@@ -610,11 +619,11 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 173 private SQL sites (123 base, 49 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 176 private SQL sites (125 base, 50 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(173);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(123);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(49);
+    expect(guards).toHaveLength(176);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(125);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(50);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)

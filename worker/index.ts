@@ -22,6 +22,8 @@ import { createLinkPreviewHandler, pruneLinkPreviews } from './link-preview';
 import { signedInGate } from './link-preview-gate';
 import { drainSearchVectors, syncSearchVectors } from './search-index';
 import type { SearchBindings } from './search';
+import type { AiAssistBindings } from './ai-assist';
+import { pruneAiAssistUsage } from './ai-assist-prune';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
 import {
   AGENT_MCP_RELEASE_ENABLED,
@@ -155,6 +157,7 @@ app.use('/api/*', async (c, next) => {
       mediaBucket: mediaBucket(c.env),
       // 記事・作品の検索（/api/search）。意味検索の binding と、時間切れ後も続ける waitUntil。
       search: c.env as Env & SearchBindings,
+      aiAssist: c.env as Env & AiAssistBindings,
       waitUntil: waitUntilOf(c),
     })(c.req.raw);
     if (authoring) return authoring;
@@ -247,6 +250,8 @@ export default {
       ctx.waitUntil(drainSearchVectors(env.DB, env as Env & SearchBindings).catch(() => {}));
     if (event.cron === AUTH_MAINTENANCE_CRON)
       ctx.waitUntil(pruneLinkPreviews(env.DB).catch(() => {}));
+    if (event.cron === AUTH_MAINTENANCE_CRON)
+      ctx.waitUntil(pruneAiAssistUsage(env.DB).catch(() => {}));
     // The audit runs after the backfill so it counts what this run copied (#249).
     if (event.cron === AUTH_MAINTENANCE_CRON && mediaBucket(env))
       ctx.waitUntil(

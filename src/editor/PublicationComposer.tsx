@@ -26,6 +26,8 @@ import Celebration from '../shared/Celebration';
 import PublishCheer from '../shared/PublishCheer';
 import { rememberedTopic } from '../shared/writing-prompts';
 import TagInput from './TagInput';
+import { AiSuggestPanel } from './AiWriting';
+import type { AiAssistAsk } from './ai-assist-client';
 import { createPublicDiscoveryClient } from './public-discovery-client';
 interface Props {
   surface?: PublicSurface;
@@ -49,6 +51,12 @@ interface Props {
   onClosed?: () => void;
   /** #285: shown before the first publication when an agent attached the draft to a project. */
   projectNotice?: React.ReactNode;
+  /** AI suggestions of titles, summary, tags and a post for X (DECISIONS 2026-12-07); only when pressed. */
+  aiAsk?: AiAssistAsk;
+  /** Puts a suggested title into the editor (it is then saved by the usual autosave). */
+  onAiTitle?: (title: string) => void;
+  /** Changes when the editor set the 「AI による生成」 level itself, so the chooser reads it again. */
+  disclosureRevision?: number;
 }
 class SavedPreviewBoundary extends React.Component<
   { children: React.ReactNode },
@@ -83,6 +91,9 @@ export default function PublicationComposer({
   openRequest = 0,
   onClosed,
   projectNotice = null,
+  aiAsk,
+  onAiTitle,
+  disclosureRevision = 0,
 }: Props) {
   const panel = useRef<HTMLDetailsElement>(null);
   // The ordinary writing screen has one entry to publishing: 「公開する」 at the top right. The
@@ -656,6 +667,23 @@ export default function PublicationComposer({
                       </Button>
                     </div>
                   )}
+                  {aiAsk && !readOnly && (
+                    <AiSuggestPanel
+                      ask={aiAsk}
+                      title={draft.title}
+                      body={draft.body}
+                      disabled={busy}
+                      onTitle={onAiTitle}
+                      onSummary={(summary) => change('summary', summary)}
+                      onTags={(suggested) => {
+                        const now = fields.tags
+                          .split(',')
+                          .map((t) => t.trim())
+                          .filter(Boolean);
+                        change('tags', [...new Set([...now, ...suggested])].slice(0, 5).join(', '));
+                      }}
+                    />
+                  )}
                   <label htmlFor="publication-summary">記事の概要（300文字以内）</label>
                   <textarea
                     id="publication-summary"
@@ -680,6 +708,7 @@ export default function PublicationComposer({
                   )}
                   {ordinary && (
                     <AiDisclosureChooser
+                      key={'ai-disclosure-' + disclosureRevision}
                       kind="articles"
                       draftId={draft.id}
                       csrfToken={csrfToken}

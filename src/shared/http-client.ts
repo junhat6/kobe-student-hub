@@ -47,6 +47,8 @@ export interface BoundedJsonRequest {
   /** When the server sent Content-Length, require the streamed size to equal it. */
   exactLength?: boolean;
   signal?: AbortSignal;
+  /** Deadline in ms (default 10 s; at most 60 s). Only slow server work such as AI generation raises it. */
+  timeoutMs?: number;
   /** Called once the server answered at all, before the status is checked. */
   onResponse?: () => void;
 }
@@ -284,11 +286,14 @@ async function readBounded(
     };
   })();
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      expired = true;
-      cancel();
-      reject(new BoundedReadError());
-    }, TIMEOUT_MS);
+    timer = setTimeout(
+      () => {
+        expired = true;
+        cancel();
+        reject(new BoundedReadError());
+      },
+      Math.min(Math.max(request.timeoutMs ?? TIMEOUT_MS, 1), 60000),
+    );
   });
   try {
     return await Promise.race([work, deadline, aborted]);

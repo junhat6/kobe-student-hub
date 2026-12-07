@@ -9,6 +9,7 @@ import { createOAuthHttpHandler } from '../../worker/auth/oauth-http';
 import { SessionStore } from '../../worker/auth/sessions';
 import { createAgentHandler } from '../../worker/agent/http';
 import { AGENT_MCP_RELEASE_ENABLED } from '../../src/shared/agent-release';
+import { fictionalAi } from './fictional-ai';
 const origin = 'https://127.0.0.1:8790';
 export default {
   async fetch(request: Request, env: { DB: D1Database; MEDIA_BUCKET?: R2Bucket }) {
@@ -57,6 +58,8 @@ export default {
       enabled: true,
       // Same shape as production: new image bytes go to the private bucket (#12).
       mediaBucket: env.MEDIA_BUCKET,
+      // AI writing help (DECISIONS 2026-12-07) answers with fixed fictional text in the fixture.
+      aiAssist: { AI: fictionalAi },
       ...(operator ? { operatorIds: [operator.id] } : {}),
     })(request);
     if (ordinaryDraft) return ordinaryDraft;
