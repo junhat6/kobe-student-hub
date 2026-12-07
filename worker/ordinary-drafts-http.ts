@@ -14,6 +14,8 @@ import { createPublicArticleHandler } from './public-articles-http';
 import { createPublicProjectHandler } from './public-projects-http';
 import { handleSearch } from './search-http';
 import type { SearchBindings } from './search';
+import { createAiAssistHandler, type AiAssistBindings } from './ai-assist';
+import { AI_ASSIST_PATH } from '../src/shared/ai-assist';
 import { createPublicStudentHandler } from './public-students-http';
 import { createPrivateProjectHandler } from './projects-http';
 import { createPrivateProjectReportHandler } from './project-reports-http';
@@ -43,6 +45,8 @@ export function createOrdinaryDraftHandler(
     mediaBucket?: R2Bucket;
     /** Workers AI と Vectorize。無ければ検索はキーワードだけで答える。 */
     search?: SearchBindings;
+    /** AI の書く手伝い（Workers AI と使った量の計測）。AI が無ければ 503 で答える。 */
+    aiAssist?: AiAssistBindings;
     waitUntil?: (promise: Promise<unknown>) => void;
   } = {},
   clock: () => number = Date.now,
@@ -102,8 +106,10 @@ export function createOrdinaryDraftHandler(
     },
     clock,
   );
+  const aiAssist = createAiAssistHandler(db, origin, options.aiAssist ?? {}, clock);
   return async (request: Request): Promise<Response | null> => {
     const path = new URL(request.url).pathname;
+    if (path.startsWith(AI_ASSIST_PATH + '/')) return aiAssist(request);
     if (path === '/api/search')
       return handleSearch(request, db, origin, options.search ?? {}, options.waitUntil);
     if (path === OWN_TASTE_PATH || path === SHARED_TASTE_PATH) return taste(request);

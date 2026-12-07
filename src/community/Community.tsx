@@ -4,7 +4,8 @@ import Projects from './Projects';
 import Search from './Search';
 import QaRoutes from '../qa/QaRoutes';
 import Home from './Home';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useViewer } from '../shell/viewer';
 import { Button } from '@base-ui/react/button';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import MarkdownRenderer from '../MarkdownRenderer';
@@ -32,6 +33,9 @@ import './article.css';
 import { AuthorAvatar } from '../shared/public-avatars';
 import LoadingSkeleton from '../shared/LoadingSkeleton';
 import { PublicTime } from '../shared/PublicTime';
+
+/** Fetched only for a signed-in reader, so the article's first load does not carry it. */
+const SelectionExplain = React.lazy(() => import('./SelectionExplain'));
 
 /**
  * A first publication reads 「公開」; only a later revision adds 「更新」, so readers can tell a new
@@ -86,6 +90,9 @@ function StudentArticle({ id }: { id: string }) {
   const read = useMemo(() => (_signal: AbortSignal) => client.readArticle(id), [client, id]);
   const { value, failed, missing, retry } = usePublicRead<PublishedArticleDetail>(id, read);
   const [headings, setHeadings] = useState<ArticleHeading[]>([]);
+  const proseRef = useRef<HTMLDivElement>(null);
+  const { viewer } = useViewer();
+  const explainCsrf = viewer.status === 'signed-in' ? viewer.csrfToken : null;
   useHeadingLanding(headings);
   if (missing) return <ReadMissing subject="記事" back={{ to: '/', label: '記事一覧へ戻る' }} />;
   if (failed) return <ReadFailure subject="記事" retry={retry} />;
@@ -163,8 +170,13 @@ function StudentArticle({ id }: { id: string }) {
           )}
         </section>
         <ArticleToc headings={headings} placement="inline" />
-        <div className="prose">
+        <div className="prose prose-explain-host" ref={proseRef}>
           <MarkdownRenderer body={entry.body} onHeadings={setHeadings} />
+          {explainCsrf && (
+            <React.Suspense fallback={null}>
+              <SelectionExplain articleId={entry.id} csrfToken={explainCsrf} container={proseRef} />
+            </React.Suspense>
+          )}
         </div>
         <ArticleHandoff
           key={`handoff-${entry.id}`}

@@ -32,6 +32,9 @@ import type { BodyEditorHandle } from './BodyEditor';
 import { FORMAT_TOOLS } from './format-tools';
 import TemplatePicker, { TopicStarter } from './TemplatePicker';
 import { rememberTopic, type WritingTemplate } from '../shared/writing-prompts';
+import { AiDraftStarter } from './AiWriting';
+import { createAiAssistClient } from './ai-assist-client';
+import { createAiDisclosureClient } from './ai-disclosure-client';
 /**
  * CodeMirror (#306) is its own chunk: fetched when the writing screen mounts, never part of the
  * top or article pages' initial JS. Only code is fetched; nothing private is requested.
@@ -101,6 +104,9 @@ export default function DraftEditor({
   const showPublished = ordinary && manageTab === 'published' && Boolean(publishedPanel);
   const EditorRegion = ordinary ? 'section' : 'main';
   const client = useMemo(() => createDraftClient(csrfToken, fetcher), [csrfToken, fetcher]);
+  const aiAsk = useMemo(() => createAiAssistClient(csrfToken, fetcher), [csrfToken, fetcher]);
+  // Bumped after an AI draft set the 「AI が生成」 mark, so the publish panel reads it again.
+  const [disclosureRevision, setDisclosureRevision] = useState(0);
   const [list, setList] = useState<DraftSummary[]>([]);
   const [listError, setListError] = useState(false);
   const [draft, setDraft] = useState<EditorDraft | null>(null);
@@ -425,6 +431,30 @@ export default function DraftEditor({
     // The undone output must not come back through 「AIの出力から入れる」 either.
     setAgentMetadata(null);
     setStatus('AIの出力を反映する前の文章に戻しました。');
+  }
+  /**
+   * A draft the AI wrote from the author's memo or interview answers (DECISIONS 2026-12-07). It goes
+   * through the usual edit → autosave path, and the 「AI が生成」 mark is set so publishing shows it;
+   * the author can change the mark in the publish panel.
+   */
+  function applyAiDraft(value: { title: string; body: string }) {
+    if (!draft || editingLocked || compositionRef.current) return;
+    cancelAutosave();
+    pendingFormat.current = null;
+    setText((t) => ({ title: t.title.trim() ? t.title : value.title, body: value.body }));
+    setPreview(false);
+    setStatus(
+      'AI の下書きを反映しました。「（AIメモ：…）」の部分を、自分の言葉で書き換えてください。',
+    );
+    createAiDisclosureClient(csrfToken, fetcher)
+      .choose('articles', draft.id, 'generated')
+      .then(() => {
+        if (mounted.current) setDisclosureRevision((n) => n + 1);
+      })
+      .catch(() => {
+        if (mounted.current)
+          setStatus('AI の下書きを反映しました。公開の設定で「AI による生成」を選んでください。');
+      });
   }
   function open(value: EditorDraft) {
     pendingFormat.current = null;
@@ -1132,6 +1162,14 @@ export default function DraftEditor({
                     onPick={(template, topicTag) => applyTemplate(template, draft.id, topicTag)}
                   />
                 )}
+                {ordinary && writable && !preview && !text.body.trim() && (
+                  <AiDraftStarter
+                    key={'ai-' + draft.id}
+                    ask={aiAsk}
+                    disabled={editingLocked || composing || busy || publicationBusy}
+                    onDraft={applyAiDraft}
+                  />
+                )}
                 <div className="editor-tabs" aria-label="表示の切り替え">
                   <Button
                     disabled={composing || (ordinary && editingLocked)}
@@ -1407,6 +1445,12 @@ export default function DraftEditor({
                   onUnsavedPreparation={onUnsavedPreparation}
                   onSuggestionUsed={onSuggestionUsed}
                   suggestionVolatile={agentSuggestionPending}
+                  aiAsk={ordinary && writable ? aiAsk : undefined}
+                  disclosureRevision={disclosureRevision}
+                  onAiTitle={(title) => {
+                    cancelAutosave();
+                    setText((t) => ({ ...t, title }));
+                  }}
                   openRequest={publishRequest}
                   onClosed={() => publishOpener.current?.focus()}
                   projectNotice={

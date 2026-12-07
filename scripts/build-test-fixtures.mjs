@@ -39,6 +39,7 @@ await build({
     'editorial-reviews-test': 'tests/fixtures/editorial-reviews-worker.ts',
     'taste-sharing-test': 'tests/fixtures/taste-sharing-worker.ts',
     'search-test': 'tests/fixtures/search-worker.ts',
+    'ai-assist-test': 'tests/fixtures/ai-assist-worker.ts',
   },
   loader: { '.sql': 'text', '.wasm': 'copy' },
   outdir: '.worker',
