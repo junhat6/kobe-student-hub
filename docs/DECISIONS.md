@@ -2,6 +2,13 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-12-07 — 依存のメジャー更新：すでに最新。TypeScript 7 は tsc のまま、@codemirror/view は固定を続ける（オーナー依頼）
+
+オーナーの依頼は「依存を最新のメジャー版に、TypeScript は 7 系（ネイティブ版）に」。`npm outdated` で見ると、メジャー版はすでに全部最新だった（TypeScript 7.0.2・Vite 8・Vitest 5・React 19.3・React Router 7・Playwright 1.65・Wrangler 4・Tailwind 4）。Dependabot のグループ更新（#400・#401）が毎週取り込んでいるため。残りの小さな更新は #402 で上げた。
+
+1. **TypeScript 7 は `typescript` パッケージの `tsc` をそのまま使う。** 7.0 からは `typescript` 自体がネイティブ版で、`tsgo`（`@typescript/native-preview`）への置き換えは要らない。ESLint・typescript-eslint は使っていないので、相性の問題は無い。Vite・Vitest は型チェックをせず変換だけするので TS の版に依らない。
+2. **@codemirror/view は 6.43.15 に固定を続ける。** 6.44.2 でも `editor-codemirror.spec.ts` の「複数行を選んで打ち替えると末尾に改行が残る」が再現した（#306）。固定を外すと本文を打ち替えたときに改行が混ざる。上流の次の版で同じ spec を回して外す。
+3. **miniflare はベータ（5.x）を使い続ける。** npm の `latest` は 4.x だが、wrangler 4.171 が中で使うのが 5.x ベータで、テストの Miniflare と本番相当の workerd を同じ版にそろえるため。
 ## 2026-12-07 — AI で書くのを楽に、読み書きを快適に（オーナー依頼）
 
 オーナーの依頼：「記事を簡単に書ける（AI ネイティブな執筆）」と「読み書きが快適（QoL）」の機能を入れて本番に出す。参考は Qast の AI インタビュー、Readwise Reader の Ghostreader、Perplexity Pages、Notion・note のスラッシュ。
@@ -27,6 +34,7 @@ Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents ma
 - **読者の Q&A を記事の補足に昇格**（Phase 3）：Q&A は記事と別の場所にあり、記事に取り込むには書き手の承認・表示の場所・通報の運営を決め直す必要がある。今回は書く側を先にした。
 - **書いている途中の類似記事サジェスト**（Phase 3）：意味検索（bge-m3）を下書きの本文で引くと、非公開の下書きが埋め込みに送られる経路が増える。押したときだけ送る形で次に検討する。
 - **CLI・エージェントからの下書き投稿**：MCP で既にできる。
+||||||| parent of d4b9377 (docs(decisions): 依存のメジャー更新の判断を残す)
 
 ## 2026-12-01 — 「続けて投稿したくなる」仕組み：お題とテンプレート、公開直後のお祝い、いいねの知らせ（オーナー依頼）
 
