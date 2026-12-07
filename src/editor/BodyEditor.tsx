@@ -18,6 +18,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { textareaText } from './markdown-format';
+import { slashCommands } from './slash-commands';
 
 /**
  * The Markdown body field (#306, C25). CodeMirror 6 edits the Markdown string itself, so opening a
@@ -145,6 +146,8 @@ const BodyEditor = forwardRef<
     onFiles?(files: File[], at: number): boolean;
     /** Ctrl/Cmd+B. */
     onBold(): void;
+    /** 「/画像」 in the slash menu: open the image picker; the image goes where the slash was. */
+    onPickImage?(): void;
   }
 >(function BodyEditor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
@@ -163,6 +166,8 @@ const BodyEditor = forwardRef<
         // markdown() brings markdownKeymap: Enter continues a list/quote item and clears an empty
         // one, Backspace removes the markup (C25 acceptance 2).
         markdown(),
+        // Before the default keymap, so Enter picks a slash command while the menu is open.
+        slashCommands({ onImage: () => callbacks.current.onPickImage?.() }),
         keymap.of([
           {
             key: 'Mod-b',

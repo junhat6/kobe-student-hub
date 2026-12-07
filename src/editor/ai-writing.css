@@ -1,0 +1,194 @@
+/* AI の書く手伝い（DECISIONS 2026-12-07）。テンプレートのチップと同じ形で並べる。 */
+.ai-starter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.draft-editor .ai-chip,
+.publication-composer .ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 13px;
+  font-weight: 500;
+}
+.draft-editor .ai-chip:hover:not(:disabled),
+.publication-composer .ai-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+.ai-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #c9d8f7;
+  border-radius: 12px;
+  background: #f7faff;
+}
+.ai-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ai-panel-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--accent-deep);
+  font-size: 15px;
+}
+.draft-editor .ai-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-muted);
+}
+.draft-editor .ai-icon-button:hover:not(:disabled) {
+  background: var(--line-soft);
+  color: var(--ink);
+}
+.ai-label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ai-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.ai-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ai-row small {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.ai-row small.ai-over {
+  color: #8c3423;
+}
+.ai-questions {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding-left: 1.4em;
+}
+.ai-questions label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ai-muted {
+  margin: 6px 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.ai-muted:empty {
+  display: none;
+}
+.ai-problem {
+  margin: 8px 0 0;
+  color: #8c3423;
+  font-size: 13px;
+}
+.ai-suggest {
+  margin: 4px 0 12px;
+}
+.ai-suggestions {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 10px;
+  background: #f7faff;
+}
+.ai-suggestion {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 4px 8px;
+}
+.ai-suggestion h4 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ai-suggestion p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.ai-suggestion ul {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ai-suggestion li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.ai-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ai-tags span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.publication-composer .ai-use {
+  flex: none;
+  min-width: 48px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent-deep);
+  font-size: 13px;
+  font-weight: 600;
+}
+.publication-composer .ai-use:disabled {
+  color: #1d7a3d;
+}

@@ -277,6 +277,7 @@ for (const f of [
   '0059_comments.sql',
   '0060_ai_disclosures.sql',
   '0061_questions.sql',
+  '0062_ai_assist_usage.sql',
 ]) {
   const sql = readFileSync('migrations/' + f, 'utf8');
   const parts = sql.includes('-- @statement')

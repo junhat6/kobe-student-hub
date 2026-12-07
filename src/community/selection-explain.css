@@ -1,0 +1,68 @@
+/* 選んだ語句の解説（DECISIONS 2026-12-07）。本文の上に重ねる小さなボタンとカード。 */
+.prose-explain-host {
+  position: relative;
+}
+.selection-explain {
+  position: absolute;
+  z-index: 20;
+}
+.selection-explain-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-deep);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgb(20 26 34 / 12%);
+  cursor: pointer;
+}
+.selection-explain-card {
+  width: min(340px, calc(100vw - 48px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(20 26 34 / 14%);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.selection-explain-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.selection-explain-head strong {
+  overflow-wrap: anywhere;
+  color: var(--accent-deep);
+}
+.selection-explain-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.selection-explain-card p {
+  margin: 6px 0 0;
+}
+.selection-explain-card p.is-failed {
+  color: #8c3423;
+}
+.selection-explain-card small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}

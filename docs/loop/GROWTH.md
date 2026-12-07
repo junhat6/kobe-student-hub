@@ -109,6 +109,8 @@ Analytics Engine を選んだ理由：既に契約している Workers Paid の�
 | double1 | read：どこまで読んだか（0〜100%） |
 | double2 | read：画面が見えていた秒数（0〜3600） |
 
+**AI の書く手伝いの量（2026-12-07、DECISIONS）**：同じ dataset に Worker が `index1='ai'`・`blob1='ai'` の行を書く。blob2 は機能（`draft` `suggest` `interview` `interview-draft` `explain`）、blob3 は結果（`ok` `ai_limit` `ai_busy` `failed`）、blob4 はモデル、double1 は neurons、double2 は送った文字数、double3 はかかったミリ秒。人・文章は書かない。閲覧の表は `blob1 IN ('view','read')` で絞る。
+
 送らないもの・残さないもの：ブラウザの保存領域（localStorage・sessionStorage・cookie に何も書かない。このサイトの既存の決まりで、ブラウザ検査が全画面で確かめている）、cookie（`credentials: 'omit'`、cookie つきの要求は 400）、IP（Worker が書かない）、アカウント、学校メール、URL のクエリ（utm 以外）、本文、クリック、画面の録画。Do Not Track・Global Privacy Control が有効なら何も保存せず送らない。明らかな bot の UA は数えない。Analytics Engine の保存は 3 か月で、それより古い行は Cloudflare が消す。情報の扱い（`/guide#privacy`）に同じことを書いた（2026-11-28 改定）。
 
 **週次の表（measure が SQL で作る）**：
