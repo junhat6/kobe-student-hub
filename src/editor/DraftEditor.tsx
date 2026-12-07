@@ -221,6 +221,7 @@ export default function DraftEditor({
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<BodyEditorHandle>(null);
   const mediaRef = useRef<MediaAttachmentsHandle>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
   const [pasteError, setPasteError] = useState('');
   useEffect(() => setPasteError(''), [draft?.id]);
   const currentText = useRef(text);
@@ -1258,6 +1259,7 @@ export default function DraftEditor({
                         onPaste={pasteEmbed}
                         onFiles={pasteFiles}
                         onBold={() => format('bold')}
+                        onPickImage={() => imagePicker.current?.click()}
                         onChange={(body) => {
                           cancelAutosave();
                           pendingFormat.current = null;
@@ -1265,6 +1267,23 @@ export default function DraftEditor({
                         }}
                       />
                     </React.Suspense>
+                    {/* 「/画像」 opens this picker; the image goes where the cursor is, like a paste. */}
+                    <input
+                      ref={imagePicker}
+                      type="file"
+                      accept="image/jpeg,image/png"
+                      multiple
+                      hidden
+                      aria-hidden="true"
+                      tabIndex={-1}
+                      onChange={(event) => {
+                        const files = Array.from(event.target.files ?? []);
+                        event.target.value = '';
+                        if (!files.length) return;
+                        const at = bodyRef.current?.selection()?.start ?? text.body.length;
+                        pasteFiles(files, at);
+                      }}
+                    />
                     {pasteError && (
                       <p className="editor-paste-error" role="alert">
                         <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">

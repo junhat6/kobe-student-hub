@@ -1,0 +1,38 @@
+/* スラッシュコマンドの候補（DECISIONS 2026-12-07）。CodeMirror の候補の箱を、サイトの見た目に合わせる。 */
+.cm-tooltip.slash-menu {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(20 26 34 / 14%);
+}
+.cm-tooltip.slash-menu > ul {
+  min-width: 220px;
+  max-height: 300px;
+  padding: 4px 0;
+  font-family: inherit;
+}
+.cm-tooltip.slash-menu > ul > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 12px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cm-tooltip.slash-menu > ul > li[aria-selected] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.cm-tooltip.slash-menu .cm-completionLabel {
+  font-weight: 500;
+}
+.cm-tooltip.slash-menu .cm-completionDetail {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-style: normal;
+}
