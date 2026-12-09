@@ -21,8 +21,10 @@ export const WRITING_CHAT_LIMITS = {
   sections: 6,
   heading: 60,
   sectionBody: 3000,
-  /** 1 つの下書きに置ける節の数。 */
-  turnsPerDraft: 300,
+  /** 1 つの下書きに置ける節の数。会話全体の応答が 2 MiB に収まる数（1 節は最大でおよそ 13 KB）。 */
+  turnsPerDraft: 120,
+  /** 1 つの回答の記事への変更（JSON）の UTF-8 バイト数。 */
+  editsBytes: 8000,
 } as const;
 /** 要求の JSON の上限（バイト）。上の上限を満たす入力が UTF-8 と JSON の escape で収まる大きさ。 */
 export const WRITING_CHAT_BODY_BYTES = 160 * 1024;
@@ -90,6 +92,7 @@ export function parseChatSendInput(value: unknown): ChatSendInput | null {
 export function isChatEdits(v: unknown): v is ChatEdits {
   return (
     isObject(v) &&
+    new TextEncoder().encode(JSON.stringify(v)).length <= L.editsBytes &&
     exactKeys(v, ['title', 'tags', 'sections']) &&
     aiText(v.title, L.title) &&
     tagList(v.tags) &&
@@ -127,7 +130,7 @@ export function isChatThread(v: unknown): v is { turns: ChatTurn[] } {
     v.turns.every(isChatTurn)
   );
 }
-export function isChatSendResult(v: unknown, maxRemaining: number): v is ChatSendResult {
+export function isChatSendResult(v: unknown, maxRemaining = 1000): v is ChatSendResult {
   return (
     isObject(v) &&
     exactKeys(v, ['turn', 'remaining']) &&

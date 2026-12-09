@@ -132,8 +132,9 @@ export function parseAiAssistInput(feature: AiAssistFeature, value: unknown): Ai
   }
 }
 
+// Not tied to today's limit: a tab loaded before the limit changes must still accept the answer.
 const remaining = (v: unknown) =>
-  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= AI_ASSIST_DAILY_CALLS;
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1000;
 const strings = (v: unknown, max: number, each: number) =>
   Array.isArray(v) && v.length <= max && v.every((s) => aiText(s, each, 1));
 const isObject = (v: unknown): v is Record<string, unknown> =>

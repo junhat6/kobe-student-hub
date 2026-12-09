@@ -1,5 +1,4 @@
 import { BoundedReadError, readBoundedJsonResponse } from '../../shared/http-client';
-import { AI_ASSIST_DAILY_CALLS } from '../../shared/ai-assist';
 import {
   WRITING_CHAT_PATH,
   isChatId,
@@ -70,8 +69,7 @@ export function createChatClient(csrfToken: string, fetcher: typeof fetch = fetc
               ? 'unavailable'
               : 'limit',
         );
-      if (!isChatSendResult(answer.value, AI_ASSIST_DAILY_CALLS))
-        throw new AiAssistError('unavailable');
+      if (!isChatSendResult(answer.value)) throw new AiAssistError('unavailable');
       return answer.value;
     },
   };

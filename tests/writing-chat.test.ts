@@ -4,7 +4,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { workerModules } from './helpers/worker-modules';
 import { AI_ASSIST_DAILY_CALLS } from '../src/shared/ai-assist';
 import { utcDay } from '../worker/ai-assist';
-import { applyEdits, applySections, pathTo, type ChatTurn } from '../src/shared/writing-chat';
+import {
+  WRITING_CHAT_LIMITS,
+  applyEdits,
+  applySections,
+  pathTo,
+  type ChatTurn,
+} from '../src/shared/writing-chat';
 import { aiShare, diffHunks, lineDiff } from '../src/editor/chat/line-diff';
 
 // AI と話して書く（DECISIONS 2026-12-09）：本人だけ・節の木・再生成で消さない・書き換えない・回数と量。
@@ -264,6 +270,65 @@ describe('AI と話して書く（会話の API）', () => {
     expect((await thread(draft)).value).toEqual({ turns: [] });
     const usage = await (await db()).prepare('SELECT calls FROM ai_assist_usage').first();
     expect(usage).toEqual({ calls: 1 });
+  });
+
+  it('在籍期間の外では送れず、AI を呼ばず、節も作らない', async () => {
+    const draft = await newDraft(1);
+    const d = await db();
+    const saved = await d
+      .prepare("SELECT * FROM private_enrollment_periods WHERE owner_account_id='account-1'")
+      .all();
+    await d
+      .prepare("DELETE FROM private_enrollment_periods WHERE owner_account_id='account-1'")
+      .run();
+    try {
+      const before = await aiCalls();
+      expect(await say(draft, { parentId: null, prompt: '架空のゲーム', article }, 1)).toEqual({
+        status: 403,
+        value: { error: 'not_enrolled' },
+      });
+      expect(await aiCalls()).toBe(before);
+      expect((await thread(draft, 1)).value).toEqual({ turns: [] });
+    } finally {
+      for (const row of saved.results as Record<string, unknown>[]) {
+        const keys = Object.keys(row);
+        await d
+          .prepare(
+            `INSERT INTO private_enrollment_periods(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`,
+          )
+          .bind(...keys.map((k) => row[k]))
+          .run();
+      }
+    }
+  });
+
+  it('節が上限に近いとき、同時に送っても上限を超えない', async () => {
+    const draft = await newDraft();
+    const d = await db();
+    const first = (await say(draft, { parentId: null, prompt: '架空の 1 回目', article })).value
+      .turn as ChatTurn;
+    const fill = [];
+    for (let i = 1; i < WRITING_CHAT_LIMITS.turnsPerDraft - 1; i++)
+      fill.push(
+        d
+          .prepare(
+            "INSERT INTO writing_chat_turns(id,draft_id,owner_account_id,parent_id,prompt,article,reply,edits,model,created_at_ms) VALUES(?,?,'account-0',?,'架空','','架空の返事','{\"title\":\"\",\"tags\":[],\"sections\":[]}','m',?)",
+          )
+          .bind(crypto.randomUUID(), draft, first.id, NOW),
+      );
+    await d.batch(fill);
+    const results = await Promise.all(
+      [1, 2, 3].map((n) => say(draft, { parentId: first.id, prompt: '同時の ' + n, article })),
+    );
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409).map((r) => r.value.error)).toEqual(
+      expect.arrayContaining(['chat_full']),
+    );
+    const n = await d
+      .prepare('SELECT COUNT(*) n FROM writing_chat_turns WHERE draft_id=?')
+      .bind(draft)
+      .first<{ n: number }>();
+    expect(n!.n).toBe(WRITING_CHAT_LIMITS.turnsPerDraft);
   });
 
   it('節は書き換えられず、下書きを消すと会話も消える', async () => {
