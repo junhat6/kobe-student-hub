@@ -31,7 +31,7 @@ const GREETING =
   'こんにちは。一緒に記事を書きましょう。最近、何を作りましたか？授業の課題でも、個人で作ったものでも大丈夫です。';
 const STARTERS = ['ゲームを作った', 'Web サイトを作った', 'エラーで詰まって直した'];
 const LIMIT_NOTE = '今日の Hub の AI はここまでです。自分の AI をつなぐと続けられます。';
-type Mode = 'choose' | 'own' | 'hub';
+export type Mode = 'choose' | 'own' | 'hub';
 const speakerName = (turn: ChatTurn) =>
   turn.speaker === 'own' ? (turn.agent ?? '自分の AI') : 'Hub の AI';
 const edited = (turn: ChatTurn) =>
@@ -63,6 +63,7 @@ export default function ChatPane({
   expanded,
   onToggleExpand,
   request = null,
+  onState,
 }: {
   client: ChatClient;
   fetcher: typeof fetch;
@@ -79,8 +80,13 @@ export default function ChatPane({
   onTurns?: (turns: ChatTurn[]) => void;
   expanded: boolean;
   onToggleExpand: () => void;
-  /** 本文の「/AI に…」からの頼み。手が空いたら、今の道の続きとして 1 回だけ送る。 */
-  request?: { id: number; prompt: string } | null;
+  /**
+   * 本文の「/AI に…」とキャンバスからの頼み。手が空いたら 1 回だけ送る。parentId を渡せばその節の続き
+   * （キャンバスで選んだカードから枝を伸ばす。null は最初の指示）、省けば今の道の続き。
+   */
+  request?: { id: number; prompt: string; parentId?: string | null } | null;
+  /** 話している AI・送っている途中の指示・上限（キャンバスが同じ状態で送り口を出す）。 */
+  onState?: (state: { mode: Mode; sending: string | null; limited: boolean }) => void;
 }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [leaf, setLeaf] = useState<string | null>(null);
@@ -154,8 +160,10 @@ export default function ChatPane({
   // 自分の AI の節は会話に足し、提案は右の記事に差分で出す。タブが隠れている間は読まない。
   const newestAt = useRef(0);
   newestAt.current = turns.reduce((n, t) => Math.max(n, t.createdAt), 0);
+  // まだどの AI と話すか選んでいない間も、ゆっくり読む（自分の AI が案内した /drafts?chat= を開いたまま、
+  // 自分の AI 側で話し始めたとき、選ばなくても会話と提案が出るように）。
   useEffect(() => {
-    if (!draftId || mode === 'choose') return;
+    if (!draftId) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
@@ -218,6 +226,7 @@ export default function ChatPane({
 
   const limited = problem?.reason === 'limit' || problem?.reason === 'busy';
   const busy = sending !== null || disabled;
+  useEffect(() => onState?.({ mode, sending, limited }), [onState, mode, sending, limited]);
 
   async function send(prompt: string, parentId: string | null, again: boolean) {
     const message = prompt.trim();
@@ -238,7 +247,8 @@ export default function ChatPane({
       );
       if (signal.aborted) return;
       seen.current.add(result.turn.id);
-      setTurns((now) => [...now, result.turn]);
+      // 見に行く間隔で、答えより先に同じ節を読んでいることがある。同じ id は重ねない。
+      setTurns((now) => (now.some((t) => t.id === result.turn.id) ? now : [...now, result.turn]));
       setLeaf(result.turn.id);
       setRemaining(result.remaining);
       if (!again) setText('');
@@ -255,9 +265,11 @@ export default function ChatPane({
   useEffect(() => {
     if (!request || request.id <= handled.current || busy || loading) return;
     handled.current = request.id;
-    // 本文の「/AI に…」は Hub の AI に頼む（自分の AI へは Hub から送れない）。
+    // 本文の「/AI に…」とキャンバスの送り口は Hub の AI に頼む（自分の AI へは Hub から送れない）。
     setMode('hub');
-    void send(request.prompt, last?.id ?? null, false);
+    pendingAgain.current = null;
+    const parent = request.parentId === undefined ? (last?.id ?? null) : request.parentId;
+    void send(request.prompt, parent, false);
     // send は描画ごとに作り直すので、頼み・手の空き・道の先だけで決める。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, busy, loading, last?.id]);

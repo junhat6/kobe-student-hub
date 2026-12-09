@@ -309,9 +309,33 @@ describe('AI と話して書く as the AI writer (the production check of a conn
       { prompt: 'p', reply: 'r', agent: '' },
       { prompt: 'p', reply: 'r', draftId: student },
       { prompt: 'p', reply: 'r', sections: [{ heading: 'h' }] },
+      { prompt: 'p', reply: 'r', parentId: 'x' },
     ])
       expect((await newsroom('/' + d.id + '/chat', { method: 'POST', body })).status).toBe(400);
     expect((await newsroom('/' + d.id + '/chat', { method: 'GET' })).status).toBe(405);
+    // A branch from a chosen turn (the canvas), the same as add_writing_turn's parent_id.
+    const second = await newsroom('/' + d.id + '/chat', {
+      method: 'POST',
+      body: { prompt: '続き', reply: 'r' },
+    });
+    const branch = await newsroom('/' + d.id + '/chat', {
+      method: 'POST',
+      body: { prompt: '別の切り口', reply: 'r', parentId: r.json.turn.id },
+    });
+    expect(branch.status).toBe(201);
+    const parents = await (
+      await db()
+    )
+      .prepare('SELECT id,parent_id FROM writing_chat_turns WHERE id IN (?,?)')
+      .bind(second.json.turn.id, branch.json.turn.id)
+      .all<{ id: string; parent_id: string }>();
+    expect(parents.results.map((x) => x.parent_id)).toEqual([r.json.turn.id, r.json.turn.id]);
+    const other = await create('別の記事', 'b');
+    const stray = await newsroom('/' + other.id + '/chat', {
+      method: 'POST',
+      body: { prompt: 'p', reply: 'r', parentId: r.json.turn.id },
+    });
+    expect(stray.status).toBe(404);
   });
 });
 

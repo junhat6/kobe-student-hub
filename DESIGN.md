@@ -46,6 +46,15 @@ Q&A の設計の参考: [apache/answer](https://github.com/apache/answer)（Apac
 - `@lezer/common`・`lr`・`highlight`・`markdown`・`html`・`css`・`javascript`、`style-mod`、`w3c-keyname`、`crelt`、`@marijn/find-cluster-break`：MIT、Copyright (C) Marijn Haverbeke and others
 - MIT の本文は下の reference material の節と同じ（著作権者の行だけが異なる）。配布物の各パッケージの `LICENSE` も保持される。
 
+## 会話のキャンバスの依存とライセンス
+
+「AI と話して書く」のキャンバス（DECISIONS 2026-12-10）は React Flow（`@xyflow/react`）。キャンバスを開いたときだけ読み込む別 chunk に置く。
+
+- `@xyflow/react`・`@xyflow/system`：MIT、Copyright (c) 2019-2025 webkid GmbH
+- `zustand`：MIT、Copyright (c) 2019 Paul Henschel。`classcat`：MIT、Copyright © Jorge Bucaran。`use-sync-external-store`：MIT、Copyright (c) Meta Platforms, Inc. and affiliates
+- `d3-zoom`・`d3-drag`・`d3-selection`・`d3-transition`・`d3-interpolate`・`d3-color`・`d3-dispatch`・`d3-timer`：ISC、Copyright 2010-2026 Mike Bostock。`d3-ease`：BSD-3-Clause、Copyright 2010-2026 Mike Bostock、Copyright 2001 Robert Penner
+- 各パッケージの `LICENSE` は配布物に保持される。
+
 ## License for reference material
 
 MIT License

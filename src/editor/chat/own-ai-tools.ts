@@ -111,3 +111,9 @@ export function toolOfConnection(clientName: string): OwnAiToolId | null {
   if (n.includes('antigravity') || n.includes('agy') || n.includes('gemini')) return 'antigravity';
   return null;
 }
+
+/** キャンバスで選んだカード（節）から、自分の AI に続きを頼む文。その節から枝が伸びる（add_writing_turn の parent_id）。 */
+export function ownAiBranchPrompt(draftId: string, turnId: string, ask: string) {
+  const asked = ask.trim() ? `私の質問：${ask.trim()}\n\n` : '';
+  return `${asked}Kobe Student Hub の下書き ${draftId} の「AI と話して書く」で、会話の節 ${turnId} の続きから話したいです。get_writing_chat に turn_id: ${turnId} を渡してそこまでの会話を読み、最初の add_writing_turn には parent_id: ${turnId} を渡してください（そこから枝が伸びます）。get_writing_guide の「聞き役」に沿って、1 つずつ質問してください。`;
+}

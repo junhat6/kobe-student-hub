@@ -271,6 +271,11 @@
   border-color: #e0ca8f;
   color: #755310;
 }
+.editor-save-state.is-saving {
+  background: #f1f4f8;
+  border-color: #d3dbe5;
+  color: #4b5a6b;
+}
 .editor-status {
   color: #536879;
   font-size: 13px;

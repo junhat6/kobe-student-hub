@@ -1,4 +1,13 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '@base-ui/react/button';
 import { Link, useSearchParams } from 'react-router-dom';
 import Breadcrumbs, { MY_PAGE_TRAIL } from '../shell/Breadcrumbs';
@@ -37,7 +46,9 @@ import { rememberTopic, type WritingTemplate } from '../shared/writing-prompts';
 import { AiDraftStarter } from './AiWriting';
 import { createAiAssistClient } from './ai-assist-client';
 import { createAiDisclosureClient } from './ai-disclosure-client';
-import ChatPane from './chat/ChatPane';
+import ChatPane, { type Mode as ChatMode } from './chat/ChatPane';
+import { ownAiBranchPrompt } from './chat/own-ai-tools';
+import TitleIdeas from './chat/TitleIdeas';
 import AiChangeReview from './chat/AiChangeReview';
 import { createChatClient } from './chat/chat-client';
 import { aiShare } from './chat/line-diff';
@@ -48,6 +59,26 @@ import { applyEdits, isChatId, type ChatTurn } from '../shared/writing-chat';
  * top or article pages' initial JS. Only code is fetched; nothing private is requested.
  */
 const loadBodyEditor = () => import('./BodyEditor');
+// キャンバス（DECISIONS 2026-12-10）は開いたときだけ読み込む（React Flow を書く画面の chunk に入れない）。
+const ChatCanvas = lazy(() => import('./chat/ChatCanvas'));
+/** キャンバスを出せる幅（PC）。スマホは会話と記事の 2 枚の切り替えのまま。 */
+const WIDE_QUERY = '(min-width: 900px)';
+function useWide() {
+  const [wide, setWide] = useState(() =>
+    typeof window === 'undefined' || !window.matchMedia
+      ? true
+      : window.matchMedia(WIDE_QUERY).matches,
+  );
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const query = window.matchMedia(WIDE_QUERY);
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+}
 const BodyEditor = React.lazy(loadBodyEditor);
 class PreviewBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -121,8 +152,35 @@ export default function DraftEditor({
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
-  /** both = side by side (on phones: the conversation); chat / article = that pane full screen. */
-  const [chatView, setChatView] = useState<'both' | 'chat' | 'article'>('both');
+  /**
+   * both = side by side (on phones: the conversation); chat / article = that pane full screen;
+   * canvas = the conversation tree and the article on one canvas (PC only, DECISIONS 2026-12-10).
+   */
+  const [chatView, setChatView] = useState<'both' | 'chat' | 'article' | 'canvas'>('both');
+  /** The article was opened full screen from the canvas: Esc and 「戻す」 go back to the canvas. */
+  const [fromCanvas, setFromCanvas] = useState(false);
+  const wide = useWide();
+  const view = !wide && chatView === 'canvas' ? 'both' : chatView;
+  const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
+  const [chatState, setChatState] = useState<{
+    mode: ChatMode;
+    sending: string | null;
+    limited: boolean;
+  }>({ mode: 'choose', sending: null, limited: false });
+  const backToCanvas = useCallback(() => {
+    setFromCanvas(false);
+    setChatView('canvas');
+  }, []);
+  useEffect(() => {
+    if (!(fromCanvas && chatView === 'article')) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      backToCanvas();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fromCanvas, chatView, backToCanvas]);
   const [chatTags, setChatTags] = useState<string[]>([]);
   const [articleFresh, setArticleFresh] = useState(false);
   /** The AI's last change, already in the editor: kept by writing on or 受け入れる, undone by 戻す. */
@@ -174,9 +232,13 @@ export default function DraftEditor({
   const [problem, setProblem] = useState(false);
   const [autosavePaused, setAutosavePaused] = useState(false);
   const autosaveTimer = useRef<number | undefined>(undefined);
+  /** 自動保存を待っている・送っている間（「保存中…」。保存できない状態のときだけ「未保存の変更あり」）。 */
+  const [autosaveQueued, setAutosaveQueued] = useState(false);
+  const [saving, setSaving] = useState(false);
   function cancelAutosave() {
     window.clearTimeout(autosaveTimer.current);
     autosaveTimer.current = undefined;
+    setAutosaveQueued(false);
   }
   const onMediaBusy = useCallback((value: boolean) => {
     if (value) cancelAutosave();
@@ -607,6 +669,7 @@ export default function DraftEditor({
       });
   }
   const onChatTurns = useCallback((turns: ChatTurn[]) => {
+    setChatTurns(turns);
     for (const turn of turns)
       for (const section of turn.edits.sections)
         for (const line of section.body.split('\n'))
@@ -632,6 +695,8 @@ export default function DraftEditor({
     setAgentMetadata(null);
     setChatOpen(false);
     setChatView('both');
+    setFromCanvas(false);
+    setChatTurns([]);
     setAiReview(null);
     focusAfterLeave.current = true;
     setDraft(null);
@@ -720,6 +785,7 @@ export default function DraftEditor({
     const snapshot = { ...draft, ...text };
     await run(async () => {
       setStatus('送信した内容を保存しています…');
+      setSaving(true);
       try {
         const value = await client.save(snapshot);
         if (!mounted.current) return;
@@ -740,6 +806,8 @@ export default function DraftEditor({
           setLatest(null);
           setStatus('保存結果を確認できませんでした。手元の編集はこの画面に残っています。');
         }
+      } finally {
+        if (mounted.current) setSaving(false);
       }
     }, true);
   }
@@ -761,8 +829,10 @@ export default function DraftEditor({
       !writable
     )
       return;
+    setAutosaveQueued(true);
     autosaveTimer.current = window.setTimeout(() => {
       autosaveTimer.current = undefined;
+      setAutosaveQueued(false);
       if (!mounted.current || lock.current || publicationLock.current || compositionRef.current)
         return;
       void save();
@@ -1086,11 +1156,34 @@ export default function DraftEditor({
           (ordinary ? (draft ? ' editor-layout--writing' : ' editor-layout--manage') : '') +
           (chatOpen ? ' editor-layout--chat' : '')
         }
-        data-view={chatOpen ? chatView : undefined}
+        data-view={chatOpen ? view : undefined}
       >
         {chatOpen && (
           <>
             {/* Phones show one pane at a time; the dot says the article grew while away. */}
+            {/* PC: 会話と記事を並べる見方と、全部を 1 枚に並べるキャンバス（DECISIONS 2026-12-10）。 */}
+            <div className="chat-views" role="group" aria-label="見方">
+              <Button
+                aria-pressed={view !== 'canvas'}
+                onClick={() => {
+                  setFromCanvas(false);
+                  setChatView('both');
+                }}
+              >
+                <Icon name="columns" size={16} />
+                会話と記事
+              </Button>
+              <Button
+                aria-pressed={view === 'canvas'}
+                onClick={() => {
+                  setFromCanvas(false);
+                  setChatView('canvas');
+                }}
+              >
+                <Icon name="canvas" size={16} />
+                キャンバス
+              </Button>
+            </div>
             <div className="chat-tabs" role="group" aria-label="表示する欄">
               <Button aria-pressed={chatView !== 'article'} onClick={() => setChatView('both')}>
                 会話
@@ -1123,7 +1216,42 @@ export default function DraftEditor({
               expanded={chatView === 'chat'}
               onToggleExpand={() => setChatView((v) => (v === 'chat' ? 'both' : 'chat'))}
               request={chatRequest}
+              onState={setChatState}
             />
+            {view === 'canvas' && (
+              <Suspense
+                fallback={
+                  <div className="chat-canvas chat-canvas--loading" role="status">
+                    キャンバスを読み込んでいます…
+                  </div>
+                }
+              >
+                <ChatCanvas
+                  client={chatClient}
+                  draftId={draft?.id ?? null}
+                  turns={chatTurns}
+                  article={text}
+                  sending={chatState.sending}
+                  busy={
+                    chatState.sending !== null ||
+                    !writable ||
+                    editingLocked ||
+                    publicationBusy ||
+                    deletionOpen
+                  }
+                  limited={chatState.limited}
+                  onContinue={(parentId, prompt) =>
+                    setChatRequest((now) => ({ id: (now?.id ?? 0) + 1, prompt, parentId }))
+                  }
+                  ownPrompt={(turnId, ask) => ownAiBranchPrompt(draft?.id ?? '', turnId, ask)}
+                  onOpenArticle={() => {
+                    setFromCanvas(true);
+                    setChatView('article');
+                    setArticleFresh(false);
+                  }}
+                />
+              </Suspense>
+            )}
           </>
         )}
         <aside
@@ -1288,10 +1416,18 @@ export default function DraftEditor({
                   <Button
                     className="chat-icon-button chat-full-toggle"
                     aria-label={
-                      chatView === 'article' ? '記事を元の幅に戻す' : '記事を全画面にする'
+                      chatView === 'article'
+                        ? fromCanvas
+                          ? 'キャンバスに戻る'
+                          : '記事を元の幅に戻す'
+                        : '記事を全画面にする'
                     }
                     aria-pressed={chatView === 'article'}
-                    onClick={() => setChatView((v) => (v === 'article' ? 'both' : 'article'))}
+                    onClick={() =>
+                      fromCanvas && chatView === 'article'
+                        ? backToCanvas()
+                        : setChatView((v) => (v === 'article' ? 'both' : 'article'))
+                    }
                   >
                     <Icon name={chatView === 'article' ? 'shrink' : 'expand'} size={18} />
                   </Button>
@@ -1322,8 +1458,15 @@ export default function DraftEditor({
             </div>
             {draft && (
               <div className="editor-heading-actions">
-                <span className={'editor-save-state ' + (dirty ? 'is-dirty' : '')}>
-                  {dirty ? '未保存の変更あり' : '保存済み'}
+                {/* AI の提案が入った直後などは、自動保存を待つ 2 秒の間も「未保存」と出ていた。保存を待っている・
+                    送っている間は「保存中…」、保存できない状態（失敗・一時停止）のときだけ「未保存の変更あり」。 */}
+                <span
+                  className={
+                    'editor-save-state ' +
+                    (!dirty ? '' : autosaveQueued || saving ? 'is-saving' : 'is-dirty')
+                  }
+                >
+                  {!dirty ? '保存済み' : autosaveQueued || saving ? '保存中…' : '未保存の変更あり'}
                 </span>
                 {/* Zenn・note keep 「公開する」 at the top right of the writing screen; the panel
                     with tags, summary and readers opens only after it is pressed (#230). */}
@@ -1439,6 +1582,20 @@ export default function DraftEditor({
                     setText((t) => ({ ...t, title }));
                   }}
                 />
+                {chatOpen && writable && !preview && (
+                  <TitleIdeas
+                    ask={aiAsk}
+                    title={text.title}
+                    body={text.body}
+                    disabled={editingLocked || composing || busy || publicationBusy}
+                    onPick={(title) => {
+                      cancelAutosave();
+                      pendingFormat.current = null;
+                      setText((t) => ({ ...t, title }));
+                      setStatus(`題を「${title}」にしました。`);
+                    }}
+                  />
+                )}
                 {chatOpen && chatTags.length > 0 && (
                   <div className="chat-article-tags" role="group" aria-label="タグ">
                     {chatTags.map((tag) => (

@@ -224,6 +224,38 @@ export function applyEdits(article: ChatArticle, edits: ChatEdits): ChatArticle 
   };
 }
 
+/**
+ * キャンバス（DECISIONS 2026-12-10）で本人が動かしたカードの位置。キーは節の id か、記事のカード（article）。
+ * 自動で並べた位置から動かしたものだけを、下書きごとに覚える。中身は入れない。
+ */
+export const WRITING_CANVAS_ARTICLE = 'article';
+export const WRITING_CANVAS_LAYOUT_PATH = 'layout';
+export type CanvasPositions = Record<string, [number, number]>;
+/** 位置の座標の上限（キャンバスの端）。 */
+const CANVAS_EXTENT = 100_000;
+/** 要求の JSON の上限（バイト）。表の CHECK（16 KiB）より小さい。 */
+export const WRITING_CANVAS_BODY_BYTES = 12 * 1024;
+export function parseCanvasPositions(value: unknown): CanvasPositions | null {
+  if (!isObject(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > L.turnsPerDraft + 1) return null;
+  const out: CanvasPositions = {};
+  for (const [key, at] of entries) {
+    if (key !== WRITING_CANVAS_ARTICLE && !isChatId(key)) return null;
+    if (
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      !at.every((n) => Number.isInteger(n) && Math.abs(n as number) <= CANVAS_EXTENT)
+    )
+      return null;
+    out[key] = [at[0] as number, at[1] as number];
+  }
+  return out;
+}
+export function isCanvasLayout(v: unknown): v is { positions: CanvasPositions } {
+  return isObject(v) && exactKeys(v, ['positions']) && parseCanvasPositions(v.positions) !== null;
+}
+
 /** 根から節までの道（その節を作ったときに AI が見た会話）。 */
 export function pathTo(turns: ChatTurn[], id: string | null): ChatTurn[] {
   const byId = new Map(turns.map((t) => [t.id, t]));

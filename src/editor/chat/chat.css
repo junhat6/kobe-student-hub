@@ -22,6 +22,73 @@
   display: none;
 }
 
+/* 見方の切り替え（DECISIONS 2026-12-10）：会話と記事を並べる／キャンバス。PC だけ。 */
+.chat-views {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--tint);
+}
+.draft-editor .chat-views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.draft-editor .chat-views button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--accent-deep);
+  box-shadow: 0 1px 2px rgba(20, 26, 34, 0.08);
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='canvas'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='canvas'] .chat-pane,
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='canvas'] .editor-main {
+  display: none;
+}
+.chat-canvas--loading {
+  display: grid;
+  place-items: center;
+  height: calc(100vh - 150px);
+  color: var(--ink-muted);
+}
+@media (max-width: 899px) {
+  .chat-views {
+    display: none;
+  }
+}
+
+/* 題が空のまま記事が育ったときの題の案（DECISIONS 2026-12-10）。 */
+.title-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.title-ideas .title-idea {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.title-ideas .ai-problem {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .chat-pane {
   position: sticky;
   top: 76px;

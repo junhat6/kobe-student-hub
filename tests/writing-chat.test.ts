@@ -416,3 +416,124 @@ describe('記事への当て方と差分', () => {
     expect(aiShare('## 見出し\n\nAI の行\n本人', new Set(['AI の行']))).toBeCloseTo(5 / 7);
   });
 });
+
+describe('キャンバスのカードの位置（DECISIONS 2026-12-10）', () => {
+  const url = (draft: string) => O + '/api/private/writing-chat/' + draft + '/layout';
+  async function put(
+    draft: string,
+    positions: unknown,
+    n = 0,
+    headers: Record<string, string> = {},
+  ) {
+    const response = await mf.dispatchFetch(url(draft), {
+      method: 'PUT',
+      headers: { ...h(n), 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ positions }),
+    });
+    return { status: response.status, value: (await response.json()) as Record<string, any> };
+  }
+  async function get(draft: string, n = 0) {
+    const response = await mf.dispatchFetch(url(draft), { headers: { Cookie: h(n).Cookie } });
+    return { status: response.status, value: (await response.json()) as Record<string, any> };
+  }
+
+  it('本人だけが読み書きでき、まだ無ければ空。置き換えで保存する', async () => {
+    const draft = await newDraft();
+    expect(await get(draft)).toEqual({ status: 200, value: { positions: {} } });
+    const turn = crypto.randomUUID();
+    const positions = { article: [640, -20], [turn]: [0, 240] };
+    expect(await put(draft, positions)).toEqual({ status: 200, value: { positions } });
+    expect(await get(draft)).toEqual({ status: 200, value: { positions } });
+    expect((await put(draft, { article: [1, 2] })).status).toBe(200);
+    expect((await get(draft)).value).toEqual({ positions: { article: [1, 2] } });
+    // ほかの人：読めず、書けず、本人の位置も変わらない。
+    expect(await get(draft, 1)).toEqual({ status: 404, value: { error: 'not_found' } });
+    expect((await put(draft, { article: [9, 9] }, 1)).status).toBe(404);
+    expect((await get(draft)).value).toEqual({ positions: { article: [1, 2] } });
+    // ログインしていない・CSRF が無い。
+    expect((await mf.dispatchFetch(url(draft))).status).toBe(401);
+    const noCsrf = await mf.dispatchFetch(url(draft), {
+      method: 'PUT',
+      headers: { Cookie: h().Cookie, Origin: O, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ positions: { article: [5, 5] } }),
+    });
+    expect(noCsrf.status).toBe(401);
+    expect((await get(draft)).value).toEqual({ positions: { article: [1, 2] } });
+  });
+
+  it('形の違う位置は 422 で、保存しない', async () => {
+    const draft = await newDraft();
+    for (const bad of [
+      [],
+      { article: [1.5, 2] },
+      { article: [1] },
+      { article: [1, 2, 3] },
+      { article: ['1', 2] },
+      { article: [200000, 0] },
+      { 'not-a-turn': [0, 0] },
+      Object.fromEntries(
+        Array.from({ length: WRITING_CHAT_LIMITS.turnsPerDraft + 2 }, () => [
+          crypto.randomUUID(),
+          [0, 0],
+        ]),
+      ),
+    ])
+      expect((await put(draft, bad)).status).toBe(422);
+    const extra = await mf.dispatchFetch(url(draft), {
+      method: 'PUT',
+      headers: { ...h(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ positions: {}, other: 1 }),
+    });
+    expect(extra.status).toBe(422);
+    expect((await get(draft)).value).toEqual({ positions: {} });
+    const wrong = await mf.dispatchFetch(url(draft), { method: 'POST', headers: h() });
+    expect(wrong.status).toBe(405);
+  });
+
+  it('在籍期間の外では書けず、下書きを消すと位置も消える', async () => {
+    const draft = await newDraft(1);
+    const d = await db();
+    const saved = await d
+      .prepare("SELECT * FROM private_enrollment_periods WHERE owner_account_id='account-1'")
+      .all();
+    await d
+      .prepare("DELETE FROM private_enrollment_periods WHERE owner_account_id='account-1'")
+      .run();
+    try {
+      expect((await put(draft, { article: [3, 3] }, 1)).status).toBe(404);
+    } finally {
+      for (const row of saved.results as Record<string, unknown>[]) {
+        const keys = Object.keys(row);
+        await d
+          .prepare(
+            `INSERT INTO private_enrollment_periods(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`,
+          )
+          .bind(...keys.map((k) => row[k]))
+          .run();
+      }
+    }
+    expect((await put(draft, { article: [3, 3] }, 1)).status).toBe(200);
+    // 表に直接ほかの人の位置を入れる・持ち主を変えることは trigger が断る。
+    await expect(
+      d
+        .prepare(
+          "INSERT INTO writing_canvas_layouts(draft_id,owner_account_id,positions,updated_at_ms) VALUES(?,'account-0','{}',1)",
+        )
+        .bind(await newDraft(1))
+        .run(),
+    ).rejects.toThrow();
+    await expect(
+      d
+        .prepare("UPDATE writing_canvas_layouts SET owner_account_id='account-0' WHERE draft_id=?")
+        .bind(draft)
+        .run(),
+    ).rejects.toThrow();
+    await d.prepare('DELETE FROM private_article_drafts WHERE id=?').bind(draft).run();
+    expect(
+      await d
+        .prepare('SELECT COUNT(*) n FROM writing_canvas_layouts WHERE draft_id=?')
+        .bind(draft)
+        .first(),
+    ).toEqual({ n: 0 });
+  });
+});

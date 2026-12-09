@@ -2842,6 +2842,76 @@ describe('AI と話して書く through MCP: the connected AI adds turns and pro
     ).toBe(401);
   });
 
+  it('grows a branch from the turn the student chose on the canvas (parent_id), and reads that branch (turn_id)', async () => {
+    const c = await connect('r');
+    const created = await tool(c.access_token, 'create_draft', { title: 't', body: 'b' });
+    const draftId = created.structuredContent!.draft.id as string;
+    const add = async (extra: Record<string, unknown>) =>
+      tool(c.access_token, 'add_writing_turn', { draft_id: draftId, reply: 'r', ...extra });
+    const a = (await add({ prompt: '架空の 1' })).structuredContent!.turn;
+    const b = (await add({ prompt: '架空の 2' })).structuredContent!.turn;
+    expect(b.parentId).toBe(a.id);
+    // The student chose A on the canvas: a second branch grows from A, B stays.
+    const c2 = (await add({ prompt: '別の切り口', parent_id: a.id })).structuredContent!.turn;
+    expect(c2.parentId).toBe(a.id);
+    // Without parent_id the next turn continues the newest one (the branch just grown).
+    const d = (await add({ prompt: 'その続き' })).structuredContent!.turn;
+    expect(d.parentId).toBe(c2.id);
+    const read = JSON.parse((await writingChat(users.r, draftId))!.body).turns;
+    expect(read.map((t: { parentId: string | null }) => t.parentId)).toEqual([
+      null,
+      a.id,
+      a.id,
+      c2.id,
+    ]);
+    // get_writing_chat reads one branch: up to the newest by default, or up to turn_id.
+    const newest = await tool(c.access_token, 'get_writing_chat', { draft_id: draftId });
+    expect(newest.structuredContent!.turns.map((t: { id: string }) => t.id)).toEqual([
+      a.id,
+      c2.id,
+      d.id,
+    ]);
+    expect(newest.content[0].text).toContain(`[${a.id}] 本人：架空の 1`);
+    const branch = await tool(c.access_token, 'get_writing_chat', {
+      draft_id: draftId,
+      turn_id: b.id,
+    });
+    expect(branch.structuredContent!.turns.map((t: { id: string }) => t.id)).toEqual([a.id, b.id]);
+    // A turn of another draft, or someone else's, is not a parent here; nothing is stored.
+    const otherDraft = (await tool(c.access_token, 'create_draft', { title: 'u', body: 'b' }))
+      .structuredContent!.draft.id as string;
+    const elsewhere = (
+      await tool(c.access_token, 'add_writing_turn', {
+        draft_id: otherDraft,
+        prompt: 'p',
+        reply: 'r',
+      })
+    ).structuredContent!.turn.id as string;
+    const wrong = await add({ prompt: '迷子', parent_id: elsewhere });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.content[0].text).toContain('その節はこの下書きの会話にありません');
+    const unknownTurn = await tool(c.access_token, 'get_writing_chat', {
+      draft_id: draftId,
+      turn_id: elsewhere,
+    });
+    expect(unknownTurn.isError).toBe(true);
+    const mine = await connect('s');
+    const theirs = await tool(mine.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      parent_id: a.id,
+      prompt: 'p',
+      reply: 'r',
+    });
+    expect(theirs.isError).toBe(true);
+    const db = await mf.getD1Database('DB');
+    expect(
+      (await db
+        .prepare('SELECT count(*) AS n FROM writing_chat_turns WHERE draft_id=?')
+        .bind(draftId)
+        .first<{ n: number }>())!.n,
+    ).toBe(4);
+  });
+
   it('accepts only the typed, bounded turn (HTTP 400 otherwise) and stores nothing', async () => {
     const c = await connect('r');
     const created = await tool(c.access_token, 'create_draft', { title: 't', body: 'b' });
@@ -2865,6 +2935,8 @@ describe('AI と話して書く through MCP: the connected AI adds turns and pro
         })),
       },
       { draft_id: draftId, prompt: 'p\u0000', reply: 'r' },
+      { draft_id: draftId, parent_id: 'x', prompt: 'p', reply: 'r' },
+      { draft_id: draftId, parent_id: 1, prompt: 'p', reply: 'r' },
     ];
     for (const args of bad) {
       const r = await rpc(c.access_token, 'tools/call', {

@@ -12,7 +12,7 @@ import { StyleModule } from 'style-mod';
  * ここでは style-mod の mount を包み、CodeMirror が渡した StyleModule の規則だけを、文書に adopt した
  * constructable stylesheet に写す（CSSOM の操作は CSP の style-src の対象外）。ページの任意の <style> は写さない。
  * 順序は style-mod の StyleSet と同じ決まり（後から渡されたものほど前、既にあるものは動かさない）で並べる。
- * CSP の無い環境では <style> と同じ規則が二重に入るだけで、見た目は変わらない。
+ * 写せたら style-mod の <style> は作らない（CSP の無い開発・テストの画面も本番と同じ規則で描く）。
  */
 type Mirror = { sheet: CSSStyleSheet; modules: StyleModule[] };
 const mirrors = new WeakMap<Document, Mirror>();
@@ -26,14 +26,18 @@ function adopted(doc: Document): CSSStyleSheet | null {
   return sheet;
 }
 
-function mirror(root: DocumentOrShadowRoot, modules: StyleModule | readonly StyleModule[]) {
+/** 写せたら true（文書に adopt できた）。shadow root と、adopt できない古いブラウザは false。 */
+function mirror(
+  root: DocumentOrShadowRoot,
+  modules: StyleModule | readonly StyleModule[],
+): boolean {
   // shadow root には style-mod 自身が constructable stylesheet で入れるので、写すのは文書だけ。
-  if (!(root as Document).head) return;
+  if (!(root as Document).head) return false;
   const doc = root as Document;
   let entry = mirrors.get(doc);
   if (!entry) {
     const sheet = adopted(doc);
-    if (!sheet) return;
+    if (!sheet) return false;
     entry = { sheet, modules: [] };
     mirrors.set(doc, entry);
   }
@@ -60,6 +64,7 @@ function mirror(root: DocumentOrShadowRoot, modules: StyleModule | readonly Styl
     entry.sheet.replaceSync(
       `@layer codemirror {\n${entry.modules.map((m) => m.getRules()).join('\n')}\n}`,
     );
+  return true;
 }
 
 let installed = false;
@@ -69,12 +74,14 @@ export function installCspStyles() {
   installed = true;
   const original = StyleModule.mount.bind(StyleModule);
   StyleModule.mount = (root, modules, options) => {
-    original(root, modules, options);
+    // 写せたら style-mod の <style> は作らない（CSP が止めてコンソールに違反が出るだけで、効かない）。
+    // CSP の無い開発・テストの画面も、本番と同じく写した規則（@layer codemirror）だけで描く。
     try {
-      mirror(root, modules);
+      if (mirror(root, modules)) return;
     } catch {
-      // 写せなくても編集はできる（見た目が CodeMirror の既定に戻るだけ）。
+      // 写せなければ style-mod の既定（<style>）に任せる。
     }
+    original(root, modules, options);
   };
 }
 

@@ -409,7 +409,8 @@ test('pending save and later typing remain guarded through a same-session rechec
       }),
     ).toBeVisible();
     await assertPrivateBuffer(page, '送信後に書き足した版');
-    await expect(page.locator('.editor-save-state')).toHaveText('未保存の変更あり');
+    // The later typing is not saved yet; autosave is waiting for it (「保存中…」, DECISIONS 2026-12-10).
+    await expect(page.locator('.editor-save-state')).toHaveText('保存中…');
     expect(saves).toBe(1);
   } finally {
     released.release();

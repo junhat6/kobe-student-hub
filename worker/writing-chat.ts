@@ -28,6 +28,7 @@ import {
   WRITING_CHAT_BODY_BYTES,
   WRITING_CHAT_LIMITS as L,
   WRITING_CHAT_PATH,
+  WRITING_CANVAS_LAYOUT_PATH,
   isChatEdits,
   isChatId,
   parseChatSendInput,
@@ -36,6 +37,7 @@ import {
   type ChatTurn,
 } from '../src/shared/writing-chat';
 import { LISTENER_RULES } from '../src/shared/interview-rules';
+import { createWritingCanvasRoute } from './writing-canvas';
 
 type Proof = NonNullable<Awaited<ReturnType<SessionStore['storageAuthorization']>>>;
 export type Row = {
@@ -147,7 +149,7 @@ const RULES = [
   '毎回、次の JSON を返します。',
   '- reply：本人への返事。答えを短く受け止めてから、次に聞きたいことを 1 つだけ質問する（2 文まで、120 文字以内、です・ます）。',
   '  記事が十分そろったら、質問の代わりに「右の記事を読み直して、直したい所があれば教えてください。よければ公開できます。」と伝える。',
-  '- title：記事のタイトル（40 文字以内）。記事にまだタイトルが無いとき、または本人が変えてと頼んだときだけ入れる。それ以外は空文字。',
+  '- title：記事のタイトル（40 文字以内）。記事にまだタイトルが無いときは、本人の話から必ず 1 つ入れる。タイトルがあるときは、本人が変えてと頼んだときだけ入れ、それ以外は空文字。',
   '- tags：記事に合うタグ（技術名などの短い名詞。「#」は付けない。3 つまで）。まだ分からなければ空の配列。',
   '- sections：今回の答えで書き足す・書き直す記事の部分。各要素は heading（「## 」の見出しの文字。「#」は付けない）と body（その見出しの下の本文、Markdown）。',
   '  変えない部分は入れない。既にある見出しを書き直すときは、同じ見出しの文字を使う。',
@@ -321,10 +323,15 @@ export function createWritingChatHandler(
   const sessions = new SessionStore(db, origin, clock);
   const usage = new AiAssistStore(db);
   const chats = new WritingChatStore(db);
+  const layoutRoute = createWritingCanvasRoute(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!url.pathname.startsWith(WRITING_CHAT_PATH + '/')) return null;
-    const draftId = url.pathname.slice(WRITING_CHAT_PATH.length + 1);
+    const rest = url.pathname.slice(WRITING_CHAT_PATH.length + 1);
+    // キャンバスで動かしたカードの位置：/{draftId}/layout（GET・PUT）。
+    if (rest.endsWith('/' + WRITING_CANVAS_LAYOUT_PATH))
+      return layoutRoute(request, url, rest.slice(0, -WRITING_CANVAS_LAYOUT_PATH.length - 1));
+    const draftId = rest;
     // ?since=<ms> は GET だけ（自分の AI と話している間、画面が新しい節だけを読む）。
     const sinceMatch = /^\?since=(\d{1,15})$/.exec(url.search);
     const since = sinceMatch ? Number(sinceMatch[1]) : null;

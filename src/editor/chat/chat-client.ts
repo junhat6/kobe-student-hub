@@ -2,7 +2,10 @@ import { BoundedReadError, readBoundedJsonResponse } from '../../shared/http-cli
 import {
   WRITING_CHAT_PATH,
   WRITING_CHAT_THREAD_BYTES,
+  WRITING_CANVAS_LAYOUT_PATH,
+  isCanvasLayout,
   isChatId,
+  type CanvasPositions,
   isChatSendResult,
   isChatThread,
   type ChatSendInput,
@@ -77,6 +80,36 @@ export function createChatClient(csrfToken: string, fetcher: typeof fetch = fetc
         );
       if (!isChatSendResult(answer.value)) throw new AiAssistError('unavailable');
       return answer.value;
+    },
+    /** キャンバスで動かしたカードの位置（DECISIONS 2026-12-10）。読めなければ自動の位置のまま（空）。 */
+    async readLayout(draftId: string, signal?: AbortSignal): Promise<CanvasPositions> {
+      const answer = await readBoundedJsonResponse(
+        `${url(draftId)}/${WRITING_CANVAS_LAYOUT_PATH}`,
+        {
+          statuses: [200],
+          fetcher,
+          credentials: 'same-origin',
+          maxBytes: 32 * 1024,
+          ...(signal ? { signal } : {}),
+        },
+      ).catch(() => null);
+      return answer && isCanvasLayout(answer.value) ? answer.value.positions : {};
+    },
+    /** 位置を丸ごと置き換える。失敗しても画面の位置はそのまま（次に開いたときに自動の位置へ戻るだけ）。 */
+    async saveLayout(draftId: string, positions: CanvasPositions): Promise<boolean> {
+      const answer = await readBoundedJsonResponse(
+        `${url(draftId)}/${WRITING_CANVAS_LAYOUT_PATH}`,
+        {
+          statuses: [200],
+          fetcher,
+          credentials: 'same-origin',
+          method: 'PUT',
+          body: { positions },
+          csrf: csrfToken,
+          maxBytes: 32 * 1024,
+        },
+      ).catch(() => null);
+      return Boolean(answer && isCanvasLayout(answer.value));
     },
   };
 }

@@ -18,7 +18,8 @@ export class OwnTurnStore {
   /**
    * 自分の AI が足す 1 往復（MCP の add_writing_turn と、AI 記者の口。DECISIONS 2026-12-09「重い生成は利用者自身の AI」）。
    *
-   * - 親は、その下書きでいちばん新しい節（無ければ根）。画面はそこから続く道を見せる。
+   * - 親は parentId（キャンバスで本人が選んだカードから続ける）。省けば、その下書きでいちばん新しい節（無ければ根）。
+   *   画面はそこから続く道を見せる。parentId が同じ下書きの節でなければ parent_not_found。
    * - 節に残す記事は、足したときに保存されていた下書き（題・本文の先頭）。自分の AI が何を見たかは Hub には分からないので。
    * - 記事を直す提案（edits）は下書きに書き込まない。開いている画面が受け取って差分を出し、本人が受け入れる／戻すを選ぶ
    *   （画面が閉じていれば、次に開いたときに出る）。下書きの版を AI と画面で取り合わない。
@@ -33,25 +34,33 @@ export class OwnTurnStore {
     grantId: string | null;
     now: number;
     fields: { prompt: string; reply: string; edits: ChatEdits };
+    parentId?: string | null;
   }): Promise<
     | { ok: true; turn: ChatTurn }
-    | { ok: false; reason: 'unauthorized' | 'not_found' | 'chat_full' | 'daily_limit' }
+    | {
+        ok: false;
+        reason: 'unauthorized' | 'not_found' | 'parent_not_found' | 'chat_full' | 'daily_limit';
+      }
   > {
     const state = await this.db
       .prepare(
-        `SELECT d.title,d.body,(SELECT t.id FROM writing_chat_turns t WHERE t.draft_id=d.id ORDER BY t.created_at_ms DESC,t.rowid DESC LIMIT 1) AS last_id,(SELECT count(*) FROM writing_chat_turns c WHERE c.draft_id=d.id) AS turns,(SELECT count(*) FROM writing_chat_turns o WHERE o.owner_account_id=d.owner_account_id AND o.speaker='own' AND o.created_at_ms>?) AS today FROM (SELECT 1 WHERE ${o.guardSql}) authorized LEFT JOIN private_article_drafts d ON d.id=? AND d.owner_account_id=?`,
+        `SELECT d.title,d.body,(SELECT t.id FROM writing_chat_turns t WHERE t.draft_id=d.id ORDER BY t.created_at_ms DESC,t.rowid DESC LIMIT 1) AS last_id,(SELECT p.id FROM writing_chat_turns p WHERE p.draft_id=d.id AND p.owner_account_id=d.owner_account_id AND p.id=?) AS chosen_id,(SELECT count(*) FROM writing_chat_turns c WHERE c.draft_id=d.id) AS turns,(SELECT count(*) FROM writing_chat_turns o WHERE o.owner_account_id=d.owner_account_id AND o.speaker='own' AND o.created_at_ms>?) AS today FROM (SELECT 1 WHERE ${o.guardSql}) authorized LEFT JOIN private_article_drafts d ON d.id=? AND d.owner_account_id=?`,
       )
-      .bind(o.now - 86_400_000, ...o.guardBinds, o.draftId, o.accountId)
+      .bind(o.parentId ?? null, o.now - 86_400_000, ...o.guardBinds, o.draftId, o.accountId)
       .all<{
         title: string | null;
         body: string | null;
         last_id: string | null;
+        chosen_id: string | null;
         turns: number;
         today: number;
       }>();
     const row = state.results?.[0];
     if (!row) return { ok: false, reason: 'unauthorized' };
     if (row.title === null || row.body === null) return { ok: false, reason: 'not_found' };
+    if (o.parentId && row.chosen_id !== o.parentId)
+      return { ok: false, reason: 'parent_not_found' };
+    const parentId = o.parentId ?? row.last_id;
     if (row.turns >= L.turnsPerDraft) return { ok: false, reason: 'chat_full' };
     if (row.today >= L.ownTurnsPerDay) return { ok: false, reason: 'daily_limit' };
     const id = crypto.randomUUID();
@@ -69,7 +78,7 @@ export class OwnTurnStore {
         id,
         o.draftId,
         o.accountId,
-        row.last_id,
+        parentId,
         o.fields.prompt,
         article,
         o.fields.reply,
@@ -80,8 +89,8 @@ export class OwnTurnStore {
         ...o.guardBinds,
         o.draftId,
         o.accountId,
-        row.last_id,
-        row.last_id,
+        parentId,
+        parentId,
         o.draftId,
         o.accountId,
         o.draftId,
@@ -96,7 +105,7 @@ export class OwnTurnStore {
       ok: true,
       turn: {
         id,
-        parentId: row.last_id,
+        parentId,
         prompt: o.fields.prompt,
         reply: o.fields.reply,
         edits: o.fields.edits,
@@ -106,13 +115,14 @@ export class OwnTurnStore {
     };
   }
 
-  /** 自分の AI に返す会話（根からいちばん新しい節までの道）。 */
+  /** 自分の AI に返す会話（根から turnId の節までの道。省けばいちばん新しい節まで）。turnId が無ければ turn_not_found。 */
   async read(o: {
     accountId: string;
     draftId: string;
     guardSql: string;
     guardBinds: unknown[];
-  }): Promise<ChatTurn[] | 'not_found' | null> {
+    turnId?: string | null;
+  }): Promise<ChatTurn[] | 'not_found' | 'turn_not_found' | null> {
     const result = await this.db
       .prepare(
         `SELECT d.id AS draft,${TURN_COLUMNS} FROM (SELECT 1 WHERE ${o.guardSql}) authorized LEFT JOIN private_article_drafts d ON d.id=? AND d.owner_account_id=? LEFT JOIN writing_chat_turns t ON t.draft_id=d.id AND t.owner_account_id=d.owner_account_id ORDER BY t.created_at_ms ASC,t.rowid ASC LIMIT ${L.turnsPerDraft}`,
@@ -123,6 +133,8 @@ export class OwnTurnStore {
     if (!rows.length) return null;
     if (rows[0].draft === null) return 'not_found';
     const turns = rows.filter((r) => r.id !== null).map(turnOf);
+    if (o.turnId)
+      return turns.some((t) => t.id === o.turnId) ? pathTo(turns, o.turnId) : 'turn_not_found';
     const last = turns[turns.length - 1];
     return last ? pathTo(turns, last.id) : [];
   }

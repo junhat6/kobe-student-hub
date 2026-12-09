@@ -236,6 +236,21 @@ const paths = {
       <path d="M14 10l6.5-6.5M10 14l-6.5 6.5" />
     </>
   ),
+  // AI と話して書くの見方（DECISIONS 2026-12-10）：会話と記事を並べる 2 列と、カードをつないだキャンバス。
+  columns: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M10 4v16" />
+    </>
+  ),
+  canvas: (
+    <>
+      <rect x="3" y="4" width="7" height="5" rx="1.5" />
+      <rect x="14" y="15" width="7" height="5" rx="1.5" />
+      <rect x="14" y="4" width="7" height="5" rx="1.5" />
+      <path d="M10 6.5h4M6.5 9v5a3 3 0 0 0 3 3H14" />
+    </>
+  ),
   undo: (
     <>
       <path d="M9 14L4 9l5-5" />

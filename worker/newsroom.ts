@@ -13,7 +13,7 @@ import { hasVisibleCharacter } from '../src/project-input';
 import { NEWSROOM_ACCOUNT_ID } from './auth/newsroom-scope';
 import { NewsroomSessionStore } from './auth/newsroom-session';
 import { OwnTurnStore } from './own-ai-turns';
-import { ownTurnFields } from '../src/shared/writing-chat';
+import { isChatId, ownTurnFields } from '../src/shared/writing-chat';
 export { NEWSROOM_ACCOUNT_ID };
 
 /**
@@ -411,8 +411,20 @@ export function createNewsroomHandler(
       if (action === 'chat') {
         // AI と話して書く：運営の端末の AI が、AI 記者の下書きの会話に 1 往復と記事への提案を足す
         // （MCP の add_writing_turn と同じ文。本番で「つないだ AI の会話が開いている画面に出る」を確かめる口）。
-        const v = object(input.value, ['agent', 'prompt', 'reply', 'title', 'tags', 'sections']);
+        const v = object(input.value, [
+          'agent',
+          'parentId',
+          'prompt',
+          'reply',
+          'title',
+          'tags',
+          'sections',
+        ]);
         const fields = ownTurnFields(v);
+        // キャンバスの枝：どの節の続きか（省けばいちばん新しい節）。MCP の add_writing_turn の parent_id と同じ。
+        const parentId = v.parentId ?? null;
+        if (parentId !== null && !isChatId(parentId))
+          throw new Invalid('parentId は会話の節の id にしてください。');
         if (typeof fields === 'string') throw new Invalid(fields);
         const agent = v.agent ?? 'AI 記者の AI';
         if (
@@ -431,11 +443,16 @@ export function createNewsroomHandler(
           grantId: null,
           now: clock(),
           fields,
+          parentId,
         });
         return result.ok
           ? json({ turn: { id: result.turn.id, createdAt: result.turn.createdAt } }, 201)
           : error(
-              result.reason === 'not_found' || result.reason === 'unauthorized' ? 404 : 409,
+              result.reason === 'not_found' ||
+                result.reason === 'unauthorized' ||
+                result.reason === 'parent_not_found'
+                ? 404
+                : 409,
               result.reason,
             );
       }

@@ -18,7 +18,7 @@
 //       ほかの道具は chromium.connectOverCDP('http://127.0.0.1:9333') の contexts()[0] で同じ画面を操作できる。
 //       セッションは1時間で切れ、記事の下書きの口でしか使えない。Ctrl-C か1時間で、失効させてブラウザを閉じる。
 //   node scripts/newsroom.mjs logout                    AI 記者のブラウザのセッションを全部失効させる
-//   node scripts/newsroom.mjs chat --id <下書きID> --prompt "本人の発言" --reply "AI の返事" [--turn-file turn.json] [--agent "Claude Code"]
+//   node scripts/newsroom.mjs chat --id <下書きID> --prompt "本人の発言" --reply "AI の返事" [--turn-file turn.json] [--agent "Claude Code"] [--parent <節ID>]
 //       「AI と話して書く」の会話に、自分の AI の 1 往復（と記事への提案）を足す。MCP の add_writing_turn と同じ文。
 //       turn.json は {"title","tags","sections":[{"heading","body"}]} の提案（任意）。開いている画面に数秒で出る。
 //
@@ -404,6 +404,7 @@ async function main() {
         prompt: options.prompt,
         reply: options.reply,
         ...(options.agent ? { agent: options.agent } : {}),
+        ...(options.parent ? { parentId: options.parent } : {}),
         ...proposal,
       });
       console.log(turn.turn.id);

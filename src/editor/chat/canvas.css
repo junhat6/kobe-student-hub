@@ -1,0 +1,438 @@
+/* 会話と記事のキャンバス（DECISIONS 2026-12-10）。キャンバスを開いたときだけ読み込む。 */
+.chat-canvas {
+  position: relative;
+  height: calc(100vh - 150px);
+  min-height: 480px;
+  border: 1px solid #d6e3ed;
+  border-radius: 14px;
+  background: #f6f8fb;
+  overflow: hidden;
+}
+.chat-canvas .react-flow__background {
+  color: #cfd8e3;
+}
+.chat-canvas .react-flow__node {
+  cursor: grab;
+}
+/* 書く画面のボタンの決まり（.draft-editor button：高さ 44px・枠・余白）を、キャンバスの中では外す。 */
+.draft-editor .chat-canvas button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.draft-editor .chat-canvas button:hover:not(:disabled) {
+  background: none;
+}
+.draft-editor .chat-canvas .react-flow__controls-button {
+  width: 32px;
+  height: 32px;
+  padding: 8px;
+  border-bottom: 1px solid #e6ebf1;
+  background: #fff;
+  color: var(--ink-soft);
+}
+.draft-editor .chat-canvas .react-flow__controls-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.draft-editor .chat-canvas .react-flow__controls-button svg {
+  max-width: 14px;
+  max-height: 14px;
+  fill: currentColor;
+}
+
+.canvas-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border: 1px solid #d6e3ed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 26, 34, 0.06);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.canvas-card[data-path] {
+  border-color: #9fc0ee;
+}
+.canvas-card[data-selected] {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* カード全体を押せる面（選ぶ・ダブルクリックで全画面）。中の小さなボタンは上に重ねる。 */
+.draft-editor .chat-canvas .canvas-card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: inherit;
+}
+.draft-editor .chat-canvas .canvas-card-hit:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.canvas-card > :not(.canvas-card-hit) {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.canvas-card .nodrag,
+.canvas-card .canvas-card-foot,
+.canvas-card .canvas-headings {
+  pointer-events: auto;
+}
+.canvas-me,
+.canvas-ai {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.canvas-turn .canvas-me,
+.canvas-turn .canvas-ai {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.canvas-turn .canvas-me {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.canvas-turn .canvas-ai {
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+.canvas-turn .canvas-me {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 6px 10px;
+  border-radius: 10px 3px 10px 10px;
+  background: var(--accent-strong);
+  color: #fff;
+}
+.canvas-turn .canvas-ai {
+  padding: 6px 10px;
+  border-radius: 3px 10px 10px 10px;
+  background: var(--tint);
+}
+.canvas-turn[data-speaker='own'] .canvas-ai {
+  background: #eef8f2;
+}
+.canvas-speaker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  color: var(--accent-deep);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.canvas-turn[data-speaker='own'] .canvas-speaker,
+.canvas-turn[data-speaker='own'] .canvas-proposal {
+  color: #135c3b;
+}
+.canvas-proposal {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-deep);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.canvas-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 4px;
+}
+.canvas-branch {
+  margin-right: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+.draft-editor .chat-canvas .canvas-open {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+.draft-editor .chat-canvas .canvas-open:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.canvas-article {
+  border-top: 4px solid var(--warm);
+}
+.canvas-article-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.canvas-article-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.canvas-headings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.draft-editor .chat-canvas .canvas-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+button.canvas-heading {
+  cursor: pointer;
+}
+.draft-editor .chat-canvas button.canvas-heading:hover:not(:disabled),
+.draft-editor .chat-canvas button.canvas-heading:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.canvas-excerpt {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.chat-canvas .canvas-edge path {
+  stroke: #a9b6c6;
+  stroke-width: 1.5;
+}
+.chat-canvas .canvas-edge--path path {
+  stroke: var(--accent-strong);
+  stroke-width: 2.5;
+}
+.chat-canvas .canvas-edge--article path {
+  stroke: #e9b896;
+  stroke-dasharray: 5 5;
+}
+.chat-canvas .canvas-edge--lit path {
+  stroke: var(--warm);
+  stroke-width: 2.5;
+}
+.chat-canvas .react-flow__edge-text {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.canvas-composer-panel {
+  width: min(640px, calc(100% - 140px));
+}
+.canvas-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #d6e3ed;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(20, 26, 34, 0.12);
+}
+.canvas-from {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.canvas-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.canvas-field textarea {
+  flex: 1;
+  min-height: 40px;
+  max-height: 120px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.draft-editor .chat-canvas .canvas-composer .chat-send,
+.draft-editor .chat-canvas .canvas-composer .canvas-own {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent-strong);
+  color: #fff;
+  cursor: pointer;
+}
+.draft-editor .chat-canvas .canvas-composer .chat-send:disabled {
+  background: #c7d3e3;
+  cursor: default;
+}
+.draft-editor .chat-canvas .canvas-composer .canvas-own,
+.draft-editor .chat-canvas .canvas-composer .canvas-own:hover:not(:disabled) {
+  background: #1a7f52;
+}
+.draft-editor .chat-canvas .canvas-composer .chat-send:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+.canvas-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(20, 26, 34, 0.1);
+  font-size: 13px;
+}
+
+.canvas-full-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(20, 26, 34, 0.4);
+}
+.canvas-full {
+  position: fixed;
+  inset: 24px;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  max-width: 960px;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgba(20, 26, 34, 0.25);
+  overflow: hidden;
+}
+.canvas-full-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 12px 22px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.canvas-full-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--accent-deep);
+  font-size: 16px;
+}
+.canvas-full .chat-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.canvas-full-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 28px;
+  overflow-y: auto;
+}
+.canvas-full-path {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.canvas-full-path ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+}
+.canvas-full-path .canvas-me {
+  font-weight: 600;
+}
+.canvas-full-proposal {
+  padding: 14px 16px;
+  border: 1px solid #d6e3ed;
+  border-radius: 12px;
+}
+.canvas-full-proposal h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.canvas-full-proposal h4 {
+  margin: 10px 0 4px;
+  font-size: 14px;
+}
+.canvas-full-proposal p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.canvas-full-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line-soft);
+}
+.canvas-full .chat-own-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent-strong);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-canvas .react-flow__viewport {
+    transition: none;
+  }
+}
