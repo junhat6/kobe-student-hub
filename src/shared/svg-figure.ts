@@ -16,7 +16,11 @@ export const SVG_FIGURE_MAX_BYTES = 64 * 1024;
 export const SVG_FIGURES_PER_ARTICLE = 20;
 /** 1 つの図の要素数と入れ子の深さの上限（表示の速さを落とさないため）。 */
 export const SVG_FIGURE_MAX_ELEMENTS = 4000;
-/** use・marker・clipPath の参照を展開した後の要素数の上限。入れ子の use で指数的に増えるのを止める。 */
+/**
+ * use・marker・clipPath の参照を展開した後に描く量（重さ）の上限。要素 1 つを 1、path の d・points は
+ * 32 文字で 1、文字は 8 文字で 1 と数える。参照を使わない図は 64KB でもこれに収まり、入れ子の use で
+ * 指数的に増やす図や、重い path・長い文を何百回も描かせる図だけが止まる。
+ */
 export const SVG_FIGURE_MAX_RENDERED = 20000;
 export const SVG_FIGURE_MAX_DEPTH = 32;
 
@@ -526,7 +530,7 @@ function sanitizeChildren(
 }
 
 /**
- * 参照（use の href、marker-start/end・clip-path の url(#id)）を展開したときに描かれる要素数。
+ * 参照（use の href、marker-start/end・clip-path の url(#id)）を展開したときに描く量（重さ）。
  * 同じ要素は覚えておき、輪になった参照は上限を超えた扱いにする。
  */
 function renderedSize(children: SvgChild[]): number {
@@ -553,8 +557,8 @@ function renderedSize(children: SvgChild[]): number {
     if (known !== undefined) return known;
     if (busy.has(el)) return Infinity;
     busy.add(el);
-    let total = 1;
-    for (const c of el.children) if (typeof c !== 'string') total += size(c);
+    let total = 1 + Math.ceil(((el.props.d ?? '').length + (el.props.points ?? '').length) / 32);
+    for (const c of el.children) total += typeof c === 'string' ? Math.ceil(c.length / 8) : size(c);
     for (const id of refs(el)) {
       const target = byId.get(id);
       if (target) total += size(target);

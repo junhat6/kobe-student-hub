@@ -190,3 +190,21 @@ it('refuses figures whose references expand too far, and stays fast on hostile t
   parseSvgFigure('<svg><rect style="' + '/*a'.repeat(20000) + '"/></svg>');
   expect(performance.now() - started).toBeLessThan(100);
 });
+
+it('weighs long paths and text, so a heavy element cannot be stamped out hundreds of times', () => {
+  const heavyPath = `<path id="p" d="M0 0 ${'L1 1 L2 0 '.repeat(2900)}" stroke-dasharray="0.001"/>`;
+  const heavyText = `<text id="p">${'あ'.repeat(14000)}</text>`;
+  for (const heavy of [heavyPath, heavyText]) {
+    const levels = Array.from(
+      { length: 3 },
+      (_, i) => `<g id="g${i + 1}">${`<use href="#${i ? 'g' + i : 'p'}"/>`.repeat(10)}</g>`,
+    ).join('');
+    const svg = `<svg viewBox="0 0 10 10"><defs>${heavy}${levels}</defs>${'<use href="#g3"/>'.repeat(4)}</svg>`;
+    expect(parseSvgFigure(svg)).toEqual({ ok: false, reason: 'too_complex' });
+    // 同じ重い要素を 1 つだけ描くのは通る。
+    expect(parseSvgFigure(`<svg viewBox="0 0 10 10">${heavy}</svg>`).ok).toBe(true);
+  }
+  // 参照を使わない、上限いっぱいの図は描く。
+  const full = `<svg viewBox="0 0 10 10"><path d="M0 0 ${'L1 1 '.repeat(12000)}"/></svg>`;
+  expect(parseSvgFigure(full).ok).toBe(true);
+});
