@@ -255,6 +255,9 @@ export function shapeChat(
         .slice(0, L.sections)
     : [];
   const edits = { title: aiText(title, L.title) ? title : '', tags, sections };
+  // Keep each answer's change small enough that a whole conversation stays readable in one response.
+  while (edits.sections.length && utf8Bytes(JSON.stringify(edits)) > L.editsBytes)
+    edits.sections = edits.sections.slice(0, -1);
   return isChatEdits(edits) ? { reply, edits } : null;
 }
 
@@ -382,7 +385,13 @@ export function createWritingChatHandler(
         inputChars,
         Date.now() - started,
       );
-      if (createdAt === null) return error(404, 'not_found');
+      if (createdAt === null) {
+        // Lost a race at the turn limit, or the draft went away while the AI answered.
+        const now = await chats.list(proof, draftId).catch(() => null);
+        return now && now.length >= L.turnsPerDraft
+          ? error(409, 'chat_full')
+          : error(404, 'not_found');
+      }
       const turn: ChatTurn = {
         id,
         parentId: input.parentId,
