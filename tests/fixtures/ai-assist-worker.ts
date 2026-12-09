@@ -1,4 +1,5 @@
 import { createAiAssistHandler } from '../../worker/ai-assist';
+import { createWritingChatHandler } from '../../worker/writing-chat';
 import { pruneAiAssistUsage } from '../../worker/ai-assist-usage';
 import { createFixtureSession } from '../helpers/coordinated-fixture';
 import { ArticlePublicationStore } from '../../worker/publication';
@@ -34,6 +35,19 @@ const ai = {
       };
     if (system.includes('質問を 3〜5 個'))
       return { response: JSON.stringify({ questions: ['何を作りましたか？', 'なぜ？'] }), usage };
+    if (system.includes('一緒に書く編集者'))
+      return {
+        response: {
+          reply: '<b>作ったもの</b>を教えてくれてありがとうございます。どこで詰まりましたか？',
+          title: '# 架空の制作記録',
+          tags: ['#Unity', 'Unity', 'C#'],
+          sections: [
+            { heading: '## 作ったもの', body: '架空の 2D ゲームを作りました。' },
+            { heading: '', body: '見出しの無い節は捨てる' },
+          ],
+        },
+        usage,
+      };
     if (system.includes('語句をやさしく説明'))
       return { response: 'この記事では、壁の摩擦をなくす設定のことです。', usage };
     return {
@@ -100,6 +114,10 @@ export default {
     const target = url.searchParams.has('noai')
       ? new Request(ORIGIN + url.pathname, request)
       : request;
+    if (url.pathname.startsWith('/api/private/writing-chat/')) {
+      const chat = await createWritingChatHandler(env.DB, ORIGIN, bindings, () => now)(target);
+      return chat ?? new Response('not found', { status: 404 });
+    }
     const response = await createAiAssistHandler(
       env.DB,
       ORIGIN,

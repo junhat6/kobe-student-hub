@@ -165,7 +165,10 @@ describe('AI の書く手伝い', () => {
 
   it('インタビューは質問を返し、答えから下書きを作る', async () => {
     const q = await ask('interview', { memo: '学園祭でゲームを展示した' });
-    expect(q.value).toEqual({ questions: ['何を作りましたか？', 'なぜ？'], remaining: 29 });
+    expect(q.value).toEqual({
+      questions: ['何を作りましたか？', 'なぜ？'],
+      remaining: AI_ASSIST_DAILY_CALLS - 1,
+    });
     const d = await ask('interview-draft', {
       memo: '学園祭でゲームを展示した',
       answers: [

@@ -21,8 +21,8 @@ export type AiAssistFeature = (typeof AI_ASSIST_FEATURES)[number];
 export const isAiAssistFeature = (v: unknown): v is AiAssistFeature =>
   typeof v === 'string' && (AI_ASSIST_FEATURES as readonly string[]).includes(v);
 
-/** 1 人 1 日（UTC）の回数。すべての手伝いで合わせて数える。 */
-export const AI_ASSIST_DAILY_CALLS = 30;
+/** 1 人 1 日（UTC）の回数。すべての手伝いと AI と話して書く会話で合わせて数える（会話のため 30 から上げた）。 */
+export const AI_ASSIST_DAILY_CALLS = 40;
 /** 入力の長さ（文字数）の上限。 */
 export const AI_ASSIST_LIMITS = {
   source: 4000,

@@ -1,0 +1,546 @@
+/* AI と話して書く（DECISIONS 2026-12-09）。左に会話、右に記事。色は今のアプリの青系に合わせる。 */
+.draft-editor--ordinary .editor-layout.editor-layout--chat {
+  display: grid;
+  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='chat'],
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='article'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='chat'] .editor-main,
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='article'] .chat-pane {
+  display: none;
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='chat'] .chat-pane {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+}
+.draft-editor--ordinary .editor-layout.editor-layout--chat .editor-sidebar {
+  display: none;
+}
+
+.chat-pane {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 108px);
+  min-height: 420px;
+  border: 1px solid #d6e3ed;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.chat-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--accent-deep);
+  font-size: 15px;
+  font-weight: 700;
+}
+.chat-pane .chat-icon-button,
+.editor-main .chat-icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.chat-pane .chat-icon-button:hover:not(:disabled),
+.editor-main .chat-icon-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.chat-icon-button:disabled {
+  opacity: 0.4;
+}
+.chat-log {
+  flex: 1;
+  margin: 0;
+  padding: 16px;
+  overflow-y: auto;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overscroll-behavior: contain;
+}
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat-msg {
+  max-width: 88%;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+.chat-msg p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-msg--ai {
+  align-self: flex-start;
+  padding: 10px 14px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--tint);
+  color: var(--ink);
+}
+.chat-msg--me {
+  align-self: flex-end;
+  padding: 10px 14px;
+  border-radius: 14px 4px 14px 14px;
+  background: var(--accent-strong);
+  color: #fff;
+}
+.chat-edited {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--accent-deep);
+  font-size: 12px;
+}
+.chat-siblings {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.chat-pane .chat-siblings .chat-icon-button {
+  min-width: 28px;
+  height: 28px;
+}
+.chat-msg--wait {
+  padding: 14px 16px;
+}
+.chat-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.chat-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  animation: chat-dot 1.2s infinite ease-in-out;
+}
+.chat-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.chat-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes chat-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-dots i {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+.chat-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+.chat-pane .chat-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: 13px;
+}
+.chat-problem {
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff4f0;
+  color: #8a3416;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.chat-problem--limit {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.chat-input {
+  position: relative;
+  padding: 10px 12px 10px;
+  border-top: 1px solid var(--line-soft);
+  background: #fff;
+}
+.chat-pane .chat-again {
+  display: flex;
+  margin: 0 0 8px auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.chat-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 12px;
+  background: #fff;
+}
+.chat-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.chat-field textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.chat-pane .chat-send {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent-strong);
+  color: #fff;
+}
+.chat-pane .chat-send:disabled {
+  background: #c7d3e3;
+}
+.chat-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 6px 2px 0;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.chat-note .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The writing screen's top row: 「AI と話す」 opens the conversation beside an open draft. */
+.editor-writing-nav-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+.draft-editor--ordinary .editor-writing-nav .editor-chat-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Right pane: the empty article before the first message, and the full-screen switch. */
+.chat-article-empty {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  min-height: 360px;
+  padding: 32px;
+  border: 1px dashed #c9d8f7;
+  border-radius: 14px;
+  color: var(--ink-muted);
+  text-align: center;
+}
+.chat-article-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+.draft-editor--ordinary .chat-article-empty .editor-link-button {
+  color: #175f91;
+  font-weight: 650;
+}
+.chat-article-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+.chat-article-tags > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.chat-article-tags > span::before {
+  content: '#';
+  margin-right: 2px;
+  color: var(--ink-muted);
+}
+.chat-article-tags .chat-icon-button {
+  min-width: 22px;
+  height: 22px;
+  margin-right: -6px;
+  font-size: 14px;
+}
+
+/* What the AI changed: one bar with keep / undo, the changed lines under it. */
+.ai-change {
+  margin: 0 0 12px;
+  border: 1px solid #c9d8f7;
+  border-radius: 12px;
+  background: #f7faff;
+}
+.ai-change-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.draft-editor .ai-change-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-deep);
+  font-size: 14px;
+  font-weight: 650;
+}
+.ai-change-count {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ai-change-count .is-add {
+  color: #1d7a46;
+}
+.ai-change-count .is-remove {
+  color: #b3401d;
+}
+.ai-change-actions {
+  display: flex;
+  gap: 6px;
+}
+.draft-editor .ai-change-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.draft-editor .ai-change-undo {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+}
+.draft-editor .ai-change-keep {
+  border: 1px solid var(--accent-strong);
+  background: var(--accent-strong);
+  color: #fff;
+}
+.ai-change-diff {
+  max-height: 240px;
+  overflow: auto;
+  border-top: 1px solid #dde7f7;
+  background: #fff;
+  border-radius: 0 0 12px 12px;
+}
+.ai-change-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ai-change-diff del {
+  color: #b3401d;
+}
+.ai-change-diff ins {
+  color: #1d7a46;
+  text-decoration: none;
+  font-weight: 600;
+}
+.ai-change-diff ol {
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.ai-change-diff li {
+  padding: 0 12px 0 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  position: relative;
+  color: var(--ink-soft);
+}
+.ai-change-diff li.is-add {
+  background: #eaf7ef;
+  color: #134d2c;
+}
+.ai-change-diff li.is-remove {
+  background: #fdeee9;
+  color: #7a2b12;
+  text-decoration: line-through;
+  text-decoration-color: #e3a691;
+}
+.ai-change-diff li.is-add::before,
+.ai-change-diff li.is-remove::before {
+  position: absolute;
+  left: 8px;
+}
+.ai-change-diff li.is-add::before {
+  content: '+';
+}
+.ai-change-diff li.is-remove::before {
+  content: '−';
+}
+.ai-change-diff li.is-gap {
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+/* Phones: one pane at a time, switched by the tabs above (like a chat app's thread / note). */
+.chat-tabs {
+  display: none;
+}
+@media (max-width: 760px) {
+  .draft-editor--ordinary .editor-layout.editor-layout--chat {
+    display: block;
+  }
+  .chat-tabs {
+    position: sticky;
+    top: 56px;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 0 0 12px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--tint);
+  }
+  .draft-editor .chat-tabs button {
+    position: relative;
+    min-height: 38px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .draft-editor .chat-tabs button[aria-pressed='true'] {
+    background: #fff;
+    color: var(--accent-deep);
+    box-shadow: 0 1px 2px rgba(20, 26, 34, 0.08);
+  }
+  .chat-tabs .chat-tab-dot {
+    position: absolute;
+    top: 8px;
+    margin-left: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warm);
+  }
+  .draft-editor--ordinary .editor-layout.editor-layout--chat[data-view='both'] .editor-main {
+    display: none;
+  }
+  .chat-pane {
+    position: static;
+    height: calc(100dvh - 190px);
+    min-height: 380px;
+  }
+  .chat-head .chat-icon-button {
+    display: none;
+  }
+  .editor-main .chat-full-toggle {
+    display: none;
+  }
+  .ai-change-actions {
+    width: 100%;
+  }
+  .draft-editor .ai-change-actions button {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* 記事の管理: 「AI と話して書く」 first, then the blank draft (DECISIONS 2026-12-09). */
+.editor-new-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-editor--ordinary .editor-new-row .editor-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The field's frame already shows focus; a second ring inside it would double up. */
+.ordinary-drafts .chat-field textarea:focus-visible {
+  outline: none;
+}

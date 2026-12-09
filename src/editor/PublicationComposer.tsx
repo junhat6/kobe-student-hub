@@ -57,6 +57,8 @@ interface Props {
   onAiTitle?: (title: string) => void;
   /** Changes when the editor set the 「AI による生成」 level itself, so the chooser reads it again. */
   disclosureRevision?: number;
+  /** Tags the conversation gathered (AI と話して書く): put into an empty tag field when the panel opens. */
+  presetTags?: string[];
 }
 class SavedPreviewBoundary extends React.Component<
   { children: React.ReactNode },
@@ -94,6 +96,7 @@ export default function PublicationComposer({
   aiAsk,
   onAiTitle,
   disclosureRevision = 0,
+  presetTags,
 }: Props) {
   const panel = useRef<HTMLDetailsElement>(null);
   // The ordinary writing screen has one entry to publishing: 「公開する」 at the top right. The
@@ -109,6 +112,9 @@ export default function PublicationComposer({
     details.scrollIntoView({ block: 'start' });
     // Focus the heading the reader landed on, so keyboard and screen-reader users arrive too.
     details.querySelector('summary')?.focus({ preventScroll: true });
+    if (presetTags?.length)
+      setFields((f) => (f.tags.trim() ? f : { ...f, tags: presetTags.join(', ') }));
+    // Only a new press of 「公開する」 reads the tags again.
   }, [openRequest]);
   const ordinary = surface === 'ordinary';
   const [optionalOpen, setOptionalOpen] = useState(false);
