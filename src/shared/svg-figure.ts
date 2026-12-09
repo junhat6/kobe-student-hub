@@ -168,7 +168,7 @@ const ELEMENTS = new Map(
 const TEXT_PARENTS = new Set(['text', 'tspan', 'title', 'desc']);
 
 /** 通す属性（SVG の綴りの小文字 → React の prop 名）。値の確かめ方は kind で決まる。 */
-type Kind = 'plain' | 'paint' | 'transform' | 'path' | 'id' | 'href';
+type Kind = 'plain' | 'paint' | 'transform' | 'path' | 'id' | 'href' | 'dash';
 const ATTRIBUTES = new Map<string, { prop: string; kind: Kind }>();
 const add = (kind: Kind, names: string[]) => {
   for (const name of names) {
@@ -208,7 +208,6 @@ add('plain', [
   'fill-rule',
   'clip-rule',
   'stroke-width',
-  'stroke-dasharray',
   'stroke-dashoffset',
   'stroke-linecap',
   'stroke-linejoin',
@@ -230,7 +229,6 @@ add('plain', [
   'visibility',
   'display',
   'paint-order',
-  'vector-effect',
   'shape-rendering',
   'text-rendering',
   'gradientUnits',
@@ -246,6 +244,9 @@ add('plain', [
 add('paint', ['fill', 'stroke', 'color', 'stop-color', 'marker-start', 'marker-end', 'clip-path']);
 add('transform', ['transform', 'gradientTransform']);
 add('path', ['d', 'points']);
+// 点線の周期は数の並び（px 可）か none だけ。inherit・unset・em などの単位は、線分の数の見積もりを
+// すり抜けて描画を止められるので通さない（独立検証で再現）。vector-effect も同じ理由で通さない。
+add('dash', ['stroke-dasharray']);
 add('id', ['id']);
 add('href', ['href']);
 // 古い書き方の xlink:href も、SVG 2 の href として出す。
@@ -295,6 +296,12 @@ function checkValue(kind: Kind, raw: string, ids: Map<string, string>): string |
     const ref = /^#([A-Za-z_][\w.-]{0,63})$/.exec(value);
     return ref && ids.has(ref[1]) ? '#' + ids.get(ref[1]) : null;
   }
+  if (kind === 'dash')
+    return /^(?:none|\d*\.?\d+(?:e[-+]?\d+)?(?:px)?(?:(?:\s*,\s*|\s+)\d*\.?\d+(?:e[-+]?\d+)?(?:px)?)*)$/i.test(
+      value,
+    )
+      ? value
+      : null;
   if (kind === 'path') return /^[\d\s,.eE+\-MmZzLlHhVvCcSsQqTtAa]*$/.test(value) ? value : null;
   const names = functionNames(value);
   if (kind === 'transform')
@@ -632,7 +639,10 @@ function lengthBound(el: SvgElement, viewSize: number): number {
     }
   }
   const chars = el.children.reduce((acc, c) => acc + (typeof c === 'string' ? c.length : 0), 0);
-  const fontSize = Number(/[\d.]+/.exec(el.props.fontSize ?? '')?.[0] ?? 16) || 16;
+  const fontSize = Math.max(
+    16,
+    Number(/\d*\.?\d+(?:e[-+]?\d+)?/i.exec(el.props.fontSize ?? '')?.[0] ?? 16) || 16,
+  );
   const bound = sum * 4 + chars * fontSize * 8;
   return Number.isFinite(bound) ? bound : Infinity;
 }

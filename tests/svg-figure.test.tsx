@@ -236,3 +236,38 @@ it('counts dash segments, so very fine or very long dashed lines do not stall dr
   expect(parseSvgFigure(BRANCH_FIGURE).ok).toBe(true);
   expect(parseSvgFigure(svg(line('8 4', '1900').repeat(40), '0 0 1920 1080')).ok).toBe(true);
 });
+
+it('takes dash patterns only as plain numbers and drops vector-effect', () => {
+  const line = (extra: string) =>
+    `<line x2="10" y2="10" stroke="#000" stroke-width="0.3" ${extra}/>`;
+  const one = (inner: string) => {
+    const figure = parseSvgFigure(`<svg viewBox="0 0 10 10">${inner}</svg>`);
+    return figure.ok ? figure.children : null;
+  };
+  // inherit・unset で親の細かい点線を受け継がせる形：値ごと落ちても、親の点線で数えて弾く。
+  expect(
+    one(`<g stroke-dasharray="0.00002">${line('stroke-dasharray="inherit"').repeat(50)}</g>`),
+  ).toBeNull();
+  expect(
+    one(`<g stroke-dasharray="0.00002">${line('style="stroke-dasharray:unset"').repeat(50)}</g>`),
+  ).toBeNull();
+  for (const dash of ['inherit', 'unset', 'revert', '1em', '2ex', '10%', 'calc(1px)'])
+    expect(one(line(`stroke-dasharray="${dash}"`))).toEqual([
+      {
+        tag: 'line',
+        props: expect.not.objectContaining({ strokeDasharray: expect.anything() }),
+        children: [],
+      },
+    ]);
+  expect(one(line('stroke-dasharray="4 2" vector-effect="non-scaling-stroke"'))).toEqual([
+    {
+      tag: 'line',
+      props: { x2: '10', y2: '10', stroke: '#000', strokeWidth: '0.3', strokeDasharray: '4 2' },
+      children: [],
+    },
+  ]);
+  for (const dash of ['none', '4', '4,2', '4px 2px', '1.5 , 3'])
+    expect(one(line(`stroke-dasharray="${dash}"`))?.[0]).toMatchObject({
+      props: { strokeDasharray: dash },
+    });
+});
