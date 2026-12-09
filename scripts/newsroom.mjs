@@ -121,6 +121,8 @@ function readKey() {
 async function api(origin, key, method, path, body) {
   const response = await fetch(origin + '/api/newsroom/articles' + path, {
     method,
+    // 鍵をリダイレクト先に持ち出さない（fetch の実装の挙動に頼らない）。
+    redirect: 'error',
     headers: {
       Authorization: 'Bearer ' + key,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),

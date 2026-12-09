@@ -1,5 +1,5 @@
 import { metadata, minutesFromBody, publicProfileSqlBounds } from './publication';
-import { scanDraft, describeFindings } from '../src/shared/secret-scan';
+import { scanDraft, scanForSecrets, describeFindings } from '../src/shared/secret-scan';
 import { findAiMemos } from '../src/editor/ai-memo';
 import { findPhotoMarkers } from '../src/editor/photo-marker';
 import { hasVisibleCharacter } from '../src/project-input';
@@ -42,9 +42,14 @@ export function aiContentProblems(
 ): AiContentProblem[] {
   const problems: AiContentProblem[] = [];
   if (!hasVisibleCharacter(title)) problems.push({ kind: 'blank_title' });
-  // 概要・タグ・読み手なども公開ページと一覧に出るので、本文の後ろに続けて同じ検査に通す。
-  const findings = scanDraft(title, [body, ...publicFields].join('\n'));
+  const findings = scanDraft(title, body);
   if (findings.length) problems.push({ kind: 'secret', detail: describeFindings(findings) });
+  // 概要・タグ・読み手なども公開ページと一覧に出るので、同じ検査に通す（項目の名前で知らせる）。
+  if (publicFields.some((text) => scanForSecrets(text).length))
+    problems.push({
+      kind: 'secret',
+      detail: '- 概要・タグ・読み手などの公開情報の項目（本文ではありません）',
+    });
   if (findAiMemos(body).length) problems.push({ kind: 'ai_memo' });
   if (findPhotoMarkers(body).length) problems.push({ kind: 'photo_marker' });
   return problems;
