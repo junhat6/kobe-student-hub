@@ -609,6 +609,39 @@ export class AgentConnectionStore {
    * The student's own live published projects (#276), newest first, at most 20. Another student's
    * project, a stopped or hidden one and drafts are never returned; nothing private is selected.
    */
+  /** この接続のアプリが名乗った名前（AI と話して書く の会話に「誰の AI か」として残す）。接続が無効なら null。 */
+  async grantName(a: AgentAccess): Promise<string | null> {
+    try {
+      const now = this.now();
+      const row = await this.db
+        .prepare(
+          `SELECT g.client_name FROM agent_grants g WHERE g.id=? AND g.account_id=? AND ${liveAccess}`,
+        )
+        .bind(a.grantId, a.accountId, ...accessBindings(a, now))
+        .first<{ client_name: string }>();
+      return row ? row.client_name : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 会話に足せなかった理由：接続が無効か、在籍期間の外か、下書きが見つからないか。 */
+  async chatWriteFailure(a: AgentAccess): Promise<'unauthorized' | 'not_enrolled' | 'not_found'> {
+    try {
+      const now = this.now();
+      const state = await this.db
+        .prepare(
+          `SELECT (SELECT 1 WHERE ${liveAccess}) AS live,(SELECT 1 WHERE ${periodSql}) AS enrolled`,
+        )
+        .bind(...accessBindings(a, now), ...periodBindings(a, now))
+        .first<{ live: number | null; enrolled: number | null }>();
+      if (!state?.live) return 'unauthorized';
+      return state.enrolled ? 'not_found' : 'not_enrolled';
+    } catch {
+      return 'unauthorized';
+    }
+  }
+
   async listProjects(a: AgentAccess): Promise<AgentProject[] | null> {
     try {
       const now = this.now();

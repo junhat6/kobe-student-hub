@@ -18,6 +18,9 @@
 //       ほかの道具は chromium.connectOverCDP('http://127.0.0.1:9333') の contexts()[0] で同じ画面を操作できる。
 //       セッションは1時間で切れ、記事の下書きの口でしか使えない。Ctrl-C か1時間で、失効させてブラウザを閉じる。
 //   node scripts/newsroom.mjs logout                    AI 記者のブラウザのセッションを全部失効させる
+//   node scripts/newsroom.mjs chat --id <下書きID> --prompt "本人の発言" --reply "AI の返事" [--turn-file turn.json] [--agent "Claude Code"]
+//       「AI と話して書く」の会話に、自分の AI の 1 往復（と記事への提案）を足す。MCP の add_writing_turn と同じ文。
+//       turn.json は {"title","tags","sections":[{"heading","body"}]} の提案（任意）。開いている画面に数秒で出る。
 //
 // 鍵：macOS のキーチェーン（サービス名 kobe-student-hub-newsroom、アカウント名 newsroom）。環境変数 KSH_NEWSROOM_KEY でも渡せる。
 // 本番の Worker には鍵の SHA-256 だけを secret NEWSROOM_KEY_SHA256 として置く。鍵の値は表示もログもしない。
@@ -289,7 +292,7 @@ async function main() {
     console.log(
       readFileSync(new URL(import.meta.url), 'utf8')
         .split('\n')
-        .slice(1, 25)
+        .slice(1, 28)
         .map((l) => l.replace(/^\/\/ ?/, ''))
         .join('\n'),
     );
@@ -390,6 +393,22 @@ async function main() {
       }
       return;
     }
+    case 'chat': {
+      const id = needId();
+      if (!options.prompt || !options.reply)
+        throw new Error('--prompt と --reply を指定してください');
+      const proposal = options['turn-file']
+        ? JSON.parse(readFileSync(options['turn-file'], 'utf8'))
+        : {};
+      const turn = await api(origin, key, 'POST', `/${id}/chat`, {
+        prompt: options.prompt,
+        reply: options.reply,
+        ...(options.agent ? { agent: options.agent } : {}),
+        ...proposal,
+      });
+      console.log(turn.turn.id);
+      return;
+    }
     case 'delete': {
       const id = needId();
       const current = await api(origin, key, 'GET', '/' + id);
@@ -399,7 +418,7 @@ async function main() {
     }
     default:
       fail(
-        `知らないコマンドです: ${command}（publish / draft / update / get / delete / list / login / logout / setup-key）`,
+        `知らないコマンドです: ${command}（publish / draft / update / get / delete / chat / list / login / logout / setup-key）`,
         2,
       );
   }

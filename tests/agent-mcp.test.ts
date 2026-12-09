@@ -185,6 +185,8 @@ beforeAll(async () => {
     'o',
     'p',
     'q',
+    'r',
+    's',
   ])
     await db
       .prepare(
@@ -246,6 +248,8 @@ beforeAll(async () => {
     'o',
     'p',
     'q',
+    'r',
+    's',
   ])
     users[who] = await call<Session>({ action: 'session', who });
   // "e" has a live session but no enrollment period (graduated / not yet declared).
@@ -604,6 +608,7 @@ describe('MCP tools as the connected student', () => {
     expect(init.json.result.protocolVersion).toBe('2025-06-18');
     const list = await rpc(c.access_token, 'tools/list');
     expect(list.json.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'add_writing_turn',
       'create_answer_draft',
       'create_draft',
       'create_project_draft',
@@ -616,6 +621,7 @@ describe('MCP tools as the connected student', () => {
       'get_project',
       'get_question',
       'get_student',
+      'get_writing_chat',
       'get_writing_guide',
       'list_my_drafts',
       'list_my_projects',
@@ -2703,5 +2709,177 @@ describe('Q&A drafts through MCP', () => {
     });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain('在籍期間');
+  });
+});
+
+// AI と話して書く を自分の AI で（DECISIONS 2026-12-09「重い生成は利用者自身の AI」）。
+const writingChat = (s: Session, draftId: string, query = '') =>
+  call<Http>({
+    action: 'writingChat',
+    url: ORIGIN + '/api/private/writing-chat/' + draftId + query,
+    headers: browser(s),
+  });
+describe('AI と話して書く through MCP: the connected AI adds turns and proposals', () => {
+  it('adds a turn with a proposal that the open screen reads, without writing the draft', async () => {
+    const c = await connect('r');
+    const created = await tool(c.access_token, 'create_draft', {
+      title: 'ゲームを作った',
+      body: '## 作ったもの\n\nブロック崩しです。',
+    });
+    const draftId = created.structuredContent!.draft.id as string;
+    const empty = await tool(c.access_token, 'get_writing_chat', { draft_id: draftId });
+    expect(empty.isError).toBeFalsy();
+    expect(empty.structuredContent!.turns).toEqual([]);
+    expect(empty.structuredContent!.editUrl).toBe(`${ORIGIN}/drafts?chat=${draftId}`);
+
+    const first = await tool(c.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      prompt: 'Unity でブロック崩しを作りました。当たり判定で詰まりました。',
+      reply: '詰まったのはどんな動きでしたか？',
+      tags: ['Unity', '#ゲーム'],
+      sections: [{ heading: '## 詰まったところ', body: '当たり判定で詰まりました。' }],
+    });
+    expect(first.isError).toBeFalsy();
+    expect(first.content[0].text).toContain('提案つき');
+    const firstId = first.structuredContent!.turn.id as string;
+    expect(first.structuredContent!.turn.parentId).toBeNull();
+
+    // The proposal is not written into the draft: the student accepts or undoes it on screen.
+    const draft = await tool(c.access_token, 'get_my_draft', { id: draftId });
+    expect(draft.structuredContent!.draft.version).toBe(1);
+    expect(draft.structuredContent!.draft.body).toBe('## 作ったもの\n\nブロック崩しです。');
+
+    // The student's open screen reads the turn, marked as their own AI with the connection's name.
+    const read = await writingChat(users.r, draftId);
+    expect(read!.status).toBe(200);
+    const turns = JSON.parse(read!.body).turns;
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({
+      id: firstId,
+      parentId: null,
+      speaker: 'own',
+      agent: 'Claude Code',
+      edits: {
+        title: '',
+        tags: ['Unity', 'ゲーム'],
+        sections: [{ heading: '詰まったところ', body: '当たり判定で詰まりました。' }],
+      },
+    });
+    expect(Object.keys(turns[0]).sort()).toEqual(
+      ['agent', 'createdAt', 'edits', 'id', 'parentId', 'prompt', 'reply', 'speaker'].sort(),
+    );
+
+    // A second turn continues from the newest one; ?since reads only the new turns.
+    const second = await tool(c.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      prompt: 'ボールがすり抜けました。',
+      reply: 'どう直しましたか？',
+    });
+    expect(second.structuredContent!.turn.parentId).toBe(firstId);
+    expect(second.content[0].text).not.toContain('提案つき');
+    const since = await writingChat(users.r, draftId, '?since=' + NOW);
+    expect(JSON.parse(since!.body).turns.map((t: { id: string }) => t.id)).toEqual([
+      firstId,
+      second.structuredContent!.turn.id,
+    ]);
+    expect((await writingChat(users.r, draftId, '?since=' + (NOW + 1)))!.body).toBe('{"turns":[]}');
+    expect((await writingChat(users.r, draftId, '?since=x'))!.status).toBe(404);
+
+    const chat = await tool(c.access_token, 'get_writing_chat', { draft_id: draftId });
+    expect(chat.structuredContent!.turns.map((t: { speaker: string }) => t.speaker)).toEqual([
+      'own_ai',
+      'own_ai',
+    ]);
+    expect(chat.content[0].text).toContain(
+      '自分の AI（Claude Code）：詰まったのはどんな動きでしたか？',
+    );
+    expect(chat.content[0].text).toContain('提案：## 詰まったところ');
+
+    const db = await mf.getD1Database('DB');
+    const row = await db
+      .prepare('SELECT speaker,agent_name,grant_id,model FROM writing_chat_turns WHERE id=?')
+      .bind(firstId)
+      .first<{ speaker: string; agent_name: string; grant_id: string; model: string }>();
+    expect(row).toMatchObject({ speaker: 'own', agent_name: 'Claude Code', model: 'own-ai' });
+    expect(row!.grant_id).toMatch(/^[0-9a-f-]{36}$/);
+    // Turns stay immutable.
+    await expect(
+      db.prepare("UPDATE writing_chat_turns SET reply='x' WHERE id=?").bind(firstId).run(),
+    ).rejects.toThrow(/immutable/);
+  });
+
+  it("never reads or adds to another student's draft, and refuses outside enrollment or once revoked", async () => {
+    const mine = await connect('s');
+    const other = await connect('r');
+    const created = await tool(mine.access_token, 'create_draft', { title: 't', body: 'b' });
+    const draftId = created.structuredContent!.draft.id as string;
+    const turn = { draft_id: draftId, prompt: 'p', reply: 'r' };
+    const theirs = await tool(other.access_token, 'add_writing_turn', turn);
+    expect(theirs.isError).toBe(true);
+    expect(theirs.content[0].text).toContain('見つかりません');
+    expect(
+      (await tool(other.access_token, 'get_writing_chat', { draft_id: draftId })).isError,
+    ).toBe(true);
+    expect((await writingChat(users.r, draftId))!.status).toBe(404);
+    const db = await mf.getD1Database('DB');
+    expect(
+      (await db
+        .prepare('SELECT count(*) AS n FROM writing_chat_turns WHERE draft_id=?')
+        .bind(draftId)
+        .first<{ n: number }>())!.n,
+    ).toBe(0);
+    const outside = await connect('e');
+    const e = await tool(outside.access_token, 'add_writing_turn', turn);
+    expect(e.isError).toBe(true);
+    expect(e.content[0].text).toContain('在籍期間');
+    await db
+      .prepare('UPDATE agent_grants SET revoked_at_ms=? WHERE account_id=?')
+      .bind(NOW, 'account-s')
+      .run();
+    expect(
+      (await rpc(mine.access_token, 'tools/call', { name: 'add_writing_turn', arguments: turn }))
+        .status,
+    ).toBe(401);
+  });
+
+  it('accepts only the typed, bounded turn (HTTP 400 otherwise) and stores nothing', async () => {
+    const c = await connect('r');
+    const created = await tool(c.access_token, 'create_draft', { title: 't', body: 'b' });
+    const draftId = created.structuredContent!.draft.id as string;
+    const bad: Record<string, unknown>[] = [
+      { draft_id: 'x', prompt: 'p', reply: 'r' },
+      { draft_id: draftId, prompt: '', reply: 'r' },
+      { draft_id: draftId, prompt: 'p', reply: 'あ'.repeat(401) },
+      { draft_id: draftId, prompt: 'p', reply: 'r', body: '本文を丸ごと' },
+      { draft_id: draftId, prompt: 'p', reply: 'r', title: '一行\n二行' },
+      { draft_id: draftId, prompt: 'p', reply: 'r', tags: ['a', 'b', 'c', 'd', 'e', 'f'] },
+      { draft_id: draftId, prompt: 'p', reply: 'r', sections: [{ heading: 'h' }] },
+      { draft_id: draftId, prompt: 'p', reply: 'r', sections: [{ heading: 'h', body: 'b', x: 1 }] },
+      {
+        draft_id: draftId,
+        prompt: 'p',
+        reply: 'r',
+        sections: Array.from({ length: 3 }, (_, i) => ({
+          heading: 'h' + i,
+          body: 'あ'.repeat(5999),
+        })),
+      },
+      { draft_id: draftId, prompt: 'p\u0000', reply: 'r' },
+    ];
+    for (const args of bad) {
+      const r = await rpc(c.access_token, 'tools/call', {
+        name: 'add_writing_turn',
+        arguments: args,
+      });
+      expect(r.status, JSON.stringify(args).slice(0, 80)).toBe(400);
+      expect(r.json.error.code).toBe(-32602);
+    }
+    const db = await mf.getD1Database('DB');
+    expect(
+      (await db
+        .prepare('SELECT count(*) AS n FROM writing_chat_turns WHERE draft_id=?')
+        .bind(draftId)
+        .first<{ n: number }>())!.n,
+    ).toBe(0);
   });
 });

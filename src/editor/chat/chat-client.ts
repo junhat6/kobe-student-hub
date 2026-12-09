@@ -1,6 +1,7 @@
 import { BoundedReadError, readBoundedJsonResponse } from '../../shared/http-client';
 import {
   WRITING_CHAT_PATH,
+  WRITING_CHAT_THREAD_BYTES,
   isChatId,
   isChatSendResult,
   isChatThread,
@@ -20,12 +21,17 @@ export function createChatClient(csrfToken: string, fetcher: typeof fetch = fetc
     return `${WRITING_CHAT_PATH}/${draftId}`;
   };
   return {
-    async read(draftId: string, signal?: AbortSignal): Promise<ChatTurn[]> {
-      const answer = await readBoundedJsonResponse(url(draftId), {
+    /** since があれば、その時刻以降に足された節だけ（自分の AI と話している間、新しい節を見に行く）。 */
+    async read(draftId: string, signal?: AbortSignal, since?: number): Promise<ChatTurn[]> {
+      const path =
+        since === undefined
+          ? url(draftId)
+          : `${url(draftId)}?since=${Math.max(0, Math.floor(since))}`;
+      const answer = await readBoundedJsonResponse(path, {
         statuses: [200],
         fetcher,
         credentials: 'same-origin',
-        maxBytes: 2 * 1024 * 1024,
+        maxBytes: WRITING_CHAT_THREAD_BYTES,
         ...(signal ? { signal } : {}),
       }).catch((error) => {
         throw new AiAssistError(

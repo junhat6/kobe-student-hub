@@ -5,26 +5,37 @@ import Icon from '../../shared/Icon';
 import { AiAssistError } from '../ai-assist-client';
 import {
   WRITING_CHAT_LIMITS,
+  WRITING_CHAT_POLL_MS,
   pathTo,
   type ChatArticle,
   type ChatTurn,
 } from '../../shared/writing-chat';
 import type { ChatClient } from './chat-client';
+import ConnectDialog from './ConnectDialog';
+import { ownAiStartPrompt, ownAiTools, type OwnAiToolId } from './own-ai-tools';
 import './chat.css';
 
 /**
  * 「AI と話して書く」の会話の欄（DECISIONS 2026-12-09）。型：ChatGPT・Claude のチャット欄と、
  * Notion AI の「書きながら頼む」。AI は 1 回に 1 つだけ聞き、答えから右の記事を育てる。
  *
- * - 会話は節（1 つの指示と 1 つの回答）の木。表示するのは、選んだ葉から根までの道。
- * - 「別の答え」は同じ親・同じ指示で兄弟の節を足す。前の答えは消さず、‹ › で行き来できる。
- * - 上限に達しても、右の記事は手で書き続けられる。
+ * - 話す AI は 2 つ。基本は「自分の AI」（本人のサブスクの AI。MCP の add_writing_turn で会話と提案が届く）。
+ *   つないでいない人の代わりに「Hub の AI」（Workers AI、1 日の上限あり）。最初の選択は自分の AI を先頭に出す。
+ * - 自分の AI と話している間は、新しい節を数秒ごとに読み、届いた提案を右の記事に差分で出す（再読み込みなし）。
+ *   画面が閉じている間に届いた提案は、次に開いたときに出す（下書きの保存より新しい自分の AI の節）。
+ * - 会話は節（1 つの指示と 1 つの回答）の木。表示するのは、選んだ葉から根までの道。どの節にも、誰の AI の答えかを出す。
+ * - 「別の答え」は同じ親・同じ指示で兄弟の節を足す（Hub の AI だけ）。前の答えは消さず、‹ › で行き来できる。
+ * - 上限に達しても、右の記事は手で書き続けられ、自分の AI をつなげば続けられる。
  */
 const GREETING =
   'こんにちは。一緒に記事を書きましょう。最近、何を作りましたか？授業の課題でも、個人で作ったものでも大丈夫です。';
 const STARTERS = ['ゲームを作った', 'Web サイトを作った', 'エラーで詰まって直した'];
-const LIMIT_NOTE =
-  '今日の AI はここまでです。続きは右の記事に自分で書くか、自分の AI エージェント（MCP）で続けられます。';
+const LIMIT_NOTE = '今日の Hub の AI はここまでです。自分の AI をつなぐと続けられます。';
+type Mode = 'choose' | 'own' | 'hub';
+const speakerName = (turn: ChatTurn) =>
+  turn.speaker === 'own' ? (turn.agent ?? '自分の AI') : 'Hub の AI';
+const edited = (turn: ChatTurn) =>
+  Boolean(turn.edits.title || turn.edits.sections.length || turn.edits.tags.length);
 
 const failure = (error: unknown) =>
   error instanceof AiAssistError ? error : new AiAssistError('unavailable');
@@ -41,7 +52,9 @@ function latestLeaf(turns: ChatTurn[], from: ChatTurn | null): string | null {
 
 export default function ChatPane({
   client,
+  fetcher,
   draftId,
+  savedAt,
   ensureDraft,
   article,
   disabled,
@@ -52,14 +65,17 @@ export default function ChatPane({
   request = null,
 }: {
   client: ChatClient;
+  fetcher: typeof fetch;
   draftId: string | null;
+  /** 開いた下書きが最後に保存された時刻。これより新しい自分の AI の提案は、まだ記事に出していない。 */
+  savedAt: number | null;
   /** Creates the draft on the first message, so opening the screen alone leaves nothing behind. */
   ensureDraft: () => Promise<string | null>;
   /** The article sent with a message; for 別の答え, as it was before the answer being replaced. */
   article: (again: boolean) => ChatArticle;
   disabled: boolean;
-  /** An answer arrived; `again` when it replaces the answer just shown (別の答え). */
-  onAnswer: (turn: ChatTurn, again: boolean) => void;
+  /** An answer arrived; `again` when it replaces the answer just shown (別の答え). False: not applied yet (typing). */
+  onAnswer: (turn: ChatTurn, again: boolean) => boolean;
   onTurns?: (turns: ChatTurn[]) => void;
   expanded: boolean;
   onToggleExpand: () => void;
@@ -73,6 +89,12 @@ export default function ChatPane({
   const [problem, setProblem] = useState<AiAssistError | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<Mode>('choose');
+  const [own, setOwn] = useState<{ name: string; tool: OwnAiToolId | null } | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  /** 自分の AI の提案で、まだ右の記事に出していないもの（1 つずつ出す）。 */
+  const [queue, setQueue] = useState<ChatTurn[]>([]);
+  const seen = useRef(new Set<string>());
   const log = useRef<HTMLOListElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -94,8 +116,29 @@ export default function ChatPane({
     client
       .read(draftId, controller.signal)
       .then((value) => {
+        for (const t of value) seen.current.add(t.id);
         setTurns((now) => (now.length ? now : value));
-        setLeaf((now) => now ?? latestLeaf(value, value.find((t) => t.parentId === null) ?? null));
+        const newest = value.reduce<ChatTurn | null>(
+          (a, t) => (!a || t.createdAt >= a.createdAt ? t : a),
+          null,
+        );
+        setLeaf(
+          (now) =>
+            now ??
+            (newest?.speaker === 'own'
+              ? newest.id
+              : latestLeaf(value, value.find((t) => t.parentId === null) ?? null)),
+        );
+        if (newest) {
+          setMode((m) => (m === 'choose' ? (newest.speaker === 'own' ? 'own' : 'hub') : m));
+          const lastOwn = [...value].reverse().find((t) => t.speaker === 'own');
+          if (lastOwn) setOwn((o) => o ?? { name: speakerName(lastOwn), tool: null });
+        }
+        // 画面が閉じている間に自分の AI から届いた提案（保存より新しいもの）を、古い順に出す。
+        const pending = value.filter(
+          (t) => t.speaker === 'own' && edited(t) && (savedAt === null || t.createdAt > savedAt),
+        );
+        if (pending.length) setQueue((q) => [...q, ...pending]);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -103,6 +146,56 @@ export default function ChatPane({
       });
     return () => controller.abort();
   }, [client, draftId]);
+
+  // 自分の AI と話している間（と Hub の AI の間もゆっくり）、新しい節だけを読みに行く。
+  // 自分の AI の節は会話に足し、提案は右の記事に差分で出す。タブが隠れている間は読まない。
+  const newestAt = useRef(0);
+  newestAt.current = turns.reduce((n, t) => Math.max(n, t.createdAt), 0);
+  useEffect(() => {
+    if (!draftId || mode === 'choose') return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const every = mode === 'own' ? WRITING_CHAT_POLL_MS : WRITING_CHAT_POLL_MS * 4;
+    const tick = async () => {
+      if (!document.hidden && loadedFor.current === draftId) {
+        const fresh = await client
+          .read(draftId, controller.signal, newestAt.current)
+          .catch(() => null);
+        if (stopped) return;
+        const added = (fresh ?? []).filter((t) => !seen.current.has(t.id));
+        if (added.length) {
+          for (const t of added) seen.current.add(t.id);
+          setTurns((now) => [...now, ...added.filter((t) => !now.some((x) => x.id === t.id))]);
+          const ownAdded = added.filter((t) => t.speaker === 'own');
+          if (ownAdded.length) {
+            const last = ownAdded[ownAdded.length - 1];
+            setLeaf(last.id);
+            setMode('own');
+            setOwn((o) => ({ name: speakerName(last), tool: o?.tool ?? null }));
+            setQueue((q) => [...q, ...ownAdded.filter(edited)]);
+          }
+        }
+      }
+      if (!stopped) timer = setTimeout(() => void tick(), every);
+    };
+    timer = setTimeout(() => void tick(), every);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [client, draftId, mode]);
+  // 届いた提案を 1 つずつ右の記事に出す（本人が日本語を入力している間などは、少し待ってから）。
+  useEffect(() => {
+    if (!queue.length) return;
+    if (latest.current.onAnswer(queue[0], false)) {
+      setQueue((q) => q.slice(1));
+      return;
+    }
+    const retry = setTimeout(() => setQueue((q) => [...q]), 1000);
+    return () => clearTimeout(retry);
+  }, [queue]);
   useEffect(() => onTurns?.(turns), [turns, onTurns]);
 
   const path = useMemo(() => pathTo(turns, leaf), [turns, leaf]);
@@ -132,6 +225,7 @@ export default function ChatPane({
         signal,
       );
       if (signal.aborted) return;
+      seen.current.add(result.turn.id);
       setTurns((now) => [...now, result.turn]);
       setLeaf(result.turn.id);
       setRemaining(result.remaining);
@@ -149,47 +243,104 @@ export default function ChatPane({
   useEffect(() => {
     if (!request || request.id <= handled.current || busy || loading) return;
     handled.current = request.id;
+    // 本文の「/AI に…」は Hub の AI に頼む（自分の AI へは Hub から送れない）。
+    setMode('hub');
     void send(request.prompt, last?.id ?? null, false);
     // send は描画ごとに作り直すので、頼み・手の空き・道の先だけで決める。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, busy, loading, last?.id]);
   const siblingsOf = (turn: ChatTurn) => turns.filter((t) => t.parentId === turn.parentId);
 
+  const tools = ownAiTools(`${window.location.origin}/api/mcp`);
+  const ownTool = own?.tool ? tools.find((t) => t.id === own.tool) : null;
+  const startPrompt = draftId ? ownAiStartPrompt(draftId) : '';
+  const start = ownTool && startPrompt ? ownTool.start(startPrompt) : null;
+  const ownTurns = turns.some((t) => t.speaker === 'own');
+  async function startOwn(connection: { name: string; tool: OwnAiToolId | null }) {
+    setConnectOpen(false);
+    setOwn(connection);
+    setMode('own');
+    setProblem(null);
+    if (!draftId) await ensureDraft();
+  }
+  const [promptCopied, setPromptCopied] = useState<boolean | null>(null);
+  async function copyPrompt() {
+    try {
+      if (!navigator.clipboard?.writeText) throw Error();
+      await navigator.clipboard.writeText(startPrompt);
+      setPromptCopied(true);
+    } catch {
+      setPromptCopied(false);
+    }
+  }
+
   return (
-    <section className="chat-pane" aria-label="AI との会話">
+    <section className="chat-pane" aria-label="AI との会話" data-mode={mode}>
       <header className="chat-head">
         <h2>
           <Icon name="sparkle" size={18} />
           AI と話して書く
         </h2>
-        <Button
-          className="chat-icon-button"
-          aria-label={expanded ? '会話を元の幅に戻す' : '会話を全画面にする'}
-          aria-pressed={expanded}
-          onClick={onToggleExpand}
-        >
-          <Icon name={expanded ? 'shrink' : 'expand'} size={18} />
-        </Button>
+        {mode !== 'choose' && (
+          <span className={'chat-who chat-who--' + mode} role="status">
+            <Icon name={mode === 'own' ? 'plug' : 'sparkle'} size={14} />
+            {mode === 'own' ? (own?.name ?? '自分の AI') : 'Hub の AI'}
+          </span>
+        )}
+        <span className="chat-head-actions">
+          <Button
+            className="chat-icon-button"
+            aria-label="自分の AI をつなぐ"
+            onClick={() => setConnectOpen(true)}
+          >
+            <Icon name="plug" size={18} />
+          </Button>
+          <Button
+            className="chat-icon-button chat-expand"
+            aria-label={expanded ? '会話を元の幅に戻す' : '会話を全画面にする'}
+            aria-pressed={expanded}
+            onClick={onToggleExpand}
+          >
+            <Icon name={expanded ? 'shrink' : 'expand'} size={18} />
+          </Button>
+        </span>
       </header>
-      <ol className="chat-log" ref={log} aria-busy={loading || sending !== null}>
-        <li className="chat-msg chat-msg--ai">
-          <p>{GREETING}</p>
-        </li>
+      <ol
+        className="chat-log"
+        ref={log}
+        aria-busy={loading || sending !== null}
+        aria-label="会話"
+        // 自分の AI の会話にはボタンが無いので、キーボードでも会話を送り読みできるようにする。
+        tabIndex={0}
+      >
+        {mode === 'hub' && path.length === 0 && (
+          <li className="chat-msg chat-msg--ai">
+            <span className="chat-speaker">
+              <Icon name="sparkle" size={12} />
+              Hub の AI
+            </span>
+            <p>{GREETING}</p>
+          </li>
+        )}
         {path.map((turn) => {
           const siblings = siblingsOf(turn);
           const at = siblings.findIndex((t) => t.id === turn.id);
           return (
-            <li key={turn.id} className="chat-turn">
+            <li key={turn.id} className="chat-turn" data-speaker={turn.speaker}>
               {/* 別の答え keeps the same message; show it once, above the chosen answer. */}
               <div className="chat-msg chat-msg--me">
                 <p>{turn.prompt}</p>
               </div>
-              <div className="chat-msg chat-msg--ai">
+              <div className={'chat-msg chat-msg--ai chat-msg--' + turn.speaker}>
+                <span className="chat-speaker">
+                  <Icon name={turn.speaker === 'own' ? 'plug' : 'sparkle'} size={12} />
+                  {speakerName(turn)}
+                </span>
                 <p>{turn.reply}</p>
                 {edited(turn) && (
                   <small className="chat-edited">
                     <Icon name="pencil" size={14} />
-                    記事に反映
+                    {turn.speaker === 'own' ? '記事に提案' : '記事に反映'}
                   </small>
                 )}
                 {siblings.length > 1 && (
@@ -237,7 +388,67 @@ export default function ChatPane({
           </li>
         )}
       </ol>
-      {path.length === 0 && sending === null && !loading && (
+      {mode === 'choose' && !loading && (
+        <div className="chat-choose">
+          <p className="chat-choose-lead">どの AI と話しますか？</p>
+          <Button className="chat-choose-own" onClick={() => setConnectOpen(true)}>
+            <Icon name="plug" size={22} />
+            <span>
+              <strong>自分の AI をつなぐ</strong>
+              <small>Claude・ChatGPT・Codex など、いつもの AI で</small>
+            </span>
+          </Button>
+          <Button className="chat-choose-hub" onClick={() => setMode('hub')}>
+            つながずに Hub の AI で試す（1 日の上限あり）
+          </Button>
+        </div>
+      )}
+      {mode === 'own' && (
+        <div className="chat-own">
+          <p className="chat-own-wait" role="status">
+            <span className="chat-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {own?.name ?? '自分の AI'} と話すと、ここに出ます
+          </p>
+          {draftId && (
+            <div className="chat-own-actions">
+              {start?.href && (
+                <a
+                  className="chat-own-start"
+                  href={start.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    if (!start.prefilled) void copyPrompt();
+                  }}
+                >
+                  {ownTool!.name} で{ownTurns ? '続ける' : '話し始める'}
+                  <Icon name="external" size={14} />
+                </a>
+              )}
+              <Button className="chat-own-copy" onClick={() => void copyPrompt()}>
+                <Icon name={promptCopied ? 'check' : 'copy'} size={14} />
+                頼む文をコピー
+              </Button>
+              <span className="sr-only" role="status">
+                {promptCopied ? 'コピーしました' : ''}
+              </span>
+              {promptCopied === false && (
+                <code className="chat-own-prompt" role="alert">
+                  {startPrompt}
+                </code>
+              )}
+            </div>
+          )}
+          <Button className="chat-choose-hub" onClick={() => setMode('hub')}>
+            Hub の AI に切り替える
+          </Button>
+        </div>
+      )}
+      {mode === 'hub' && path.length === 0 && sending === null && !loading && (
         <div className="chat-starters" role="group" aria-label="話し始めの例">
           {STARTERS.map((s) => (
             <Button key={s} className="chat-chip" disabled={busy} onClick={() => setText(s + '。')}>
@@ -252,80 +463,96 @@ export default function ChatPane({
           {limited && (
             <>
               {' '}
-              <Link to="/agents">AI エージェントでつなぐ</Link>
+              <Button className="chat-link-button" onClick={() => setConnectOpen(true)}>
+                自分の AI をつなぐ
+              </Button>
             </>
           )}
         </p>
       )}
-      <form
-        className="chat-input"
-        onSubmit={(event) => {
-          event.preventDefault();
-          pendingAgain.current = null;
-          void send(text, last?.id ?? null, false);
-        }}
-      >
-        {last && sending === null && !limited && (
-          <Button
-            type="button"
-            className="chat-again"
-            disabled={busy}
-            onClick={() => {
-              pendingAgain.current = last.prompt;
-              void send(last.prompt, last.parentId, true);
-            }}
-          >
-            <Icon name="retry" size={14} />
-            別の答え
-          </Button>
-        )}
-        <div className="chat-field">
-          <label className="sr-only" htmlFor="chat-message">
-            AI への返事
-          </label>
-          <textarea
-            id="chat-message"
-            ref={field}
-            rows={2}
-            value={text}
-            maxLength={WRITING_CHAT_LIMITS.prompt * 2}
-            disabled={disabled || limited}
-            placeholder={
-              limited ? '今日はここまで。右の記事に自分で書けます' : '答えを書く（Enter で送る）'
-            }
-            onCompositionStart={() => (composing.current = true)}
-            onCompositionEnd={() => (composing.current = false)}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !composing.current &&
-                !event.nativeEvent.isComposing &&
-                event.keyCode !== 229
-              ) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+      {mode === 'hub' && (
+        <form
+          className="chat-input"
+          onSubmit={(event) => {
+            event.preventDefault();
+            pendingAgain.current = null;
+            void send(text, last?.id ?? null, false);
+          }}
+        >
+          {last && last.speaker === 'hub' && sending === null && !limited && (
+            <Button
+              type="button"
+              className="chat-again"
+              disabled={busy}
+              onClick={() => {
+                pendingAgain.current = last.prompt;
+                void send(last.prompt, last.parentId, true);
+              }}
+            >
+              <Icon name="retry" size={14} />
+              別の答え
+            </Button>
+          )}
+          <div className="chat-field">
+            <label className="sr-only" htmlFor="chat-message">
+              AI への返事
+            </label>
+            <textarea
+              id="chat-message"
+              ref={field}
+              rows={2}
+              value={text}
+              maxLength={WRITING_CHAT_LIMITS.prompt * 2}
+              disabled={disabled || limited}
+              placeholder={
+                limited ? '今日はここまで。右の記事に自分で書けます' : '答えを書く（Enter で送る）'
               }
-            }}
-          />
-          <Button
-            type="submit"
-            className="chat-send"
-            aria-label="送る"
-            disabled={busy || limited || !text.trim()}
-          >
-            <Icon name="send" size={18} />
-          </Button>
-        </div>
-        <p className="chat-note">
+              onCompositionStart={() => (composing.current = true)}
+              onCompositionEnd={() => (composing.current = false)}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !composing.current &&
+                  !event.nativeEvent.isComposing &&
+                  event.keyCode !== 229
+                ) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              className="chat-send"
+              aria-label="送る"
+              disabled={busy || limited || !text.trim()}
+            >
+              <Icon name="send" size={18} />
+            </Button>
+          </div>
+          <p className="chat-note">
+            <Icon name="lock" size={12} />
+            送った文は Cloudflare Workers AI
+            に届き、会話はこの下書きと一緒に本人だけに保存されます。
+            {remaining !== null && remaining <= 5 && ` 今日はあと ${remaining} 回。`}
+          </p>
+        </form>
+      )}
+      {mode === 'own' && (
+        <p className="chat-note chat-note--own">
           <Icon name="lock" size={12} />
-          送った文は Cloudflare Workers AI に届き、会話はこの下書きと一緒に本人だけに保存されます。
-          {remaining !== null && remaining <= 5 && ` 今日はあと ${remaining} 回。`}
+          会話はあなたの AI のサービスで行われます。Hub
+          にはこの下書きの会話として本人だけに保存されます。
         </p>
-      </form>
+      )}
+      <ConnectDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        fetcher={fetcher}
+        onStart={(connection) => void startOwn(connection)}
+      />
     </section>
   );
 }
-const edited = (turn: ChatTurn) =>
-  Boolean(turn.edits.title || turn.edits.sections.length || turn.edits.tags.length);

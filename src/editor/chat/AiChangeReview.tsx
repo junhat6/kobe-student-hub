@@ -9,12 +9,15 @@ import { diffHunks, lineDiff } from './line-diff';
  * Type: Notion AI / Cursor's accept–discard bar over the changed lines.
  */
 export default function AiChangeReview({
+  by,
   before,
   after,
   onKeep,
   onUndo,
   disabled,
 }: {
+  /** 誰の AI の変更か（自分の AI の名前か「Hub の AI」）。 */
+  by: string;
   before: { title: string; body: string };
   after: { title: string; body: string };
   onKeep: () => void;
@@ -22,6 +25,7 @@ export default function AiChangeReview({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(true);
+  const label = by === 'Hub の AI' ? 'AI が直した所' : `${by} の提案`;
   const hunks = useMemo(
     () => diffHunks(lineDiff(before.body, after.body)),
     [before.body, after.body],
@@ -29,15 +33,15 @@ export default function AiChangeReview({
   const added = hunks.filter((l) => l?.kind === 'add').length;
   const removed = hunks.filter((l) => l?.kind === 'remove').length;
   return (
-    <section className="ai-change" aria-label="AI が直した所">
+    <section className="ai-change" aria-label={label}>
       <div className="ai-change-bar">
         <Button
           className="ai-change-toggle"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          <Icon name="sparkle" size={16} />
-          AI が直した所
+          <Icon name={by === 'Hub の AI' ? 'sparkle' : 'plug'} size={16} />
+          {label}
           <span className="ai-change-count">
             <span className="is-add">+{added}</span>
             <span className="is-remove">−{removed}</span>

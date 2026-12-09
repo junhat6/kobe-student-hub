@@ -5,6 +5,7 @@ import { createAgentHandler } from '../../worker/agent/http';
 import { ProjectStore } from '../../worker/projects';
 import { AiDisclosureStore } from '../../worker/ai-disclosures';
 import { createNewsroomHandler } from '../../worker/newsroom';
+import { createWritingChatHandler } from '../../worker/writing-chat';
 // Test-only fictional sessions. The agent handler is composed exactly as production does, enabled.
 export default {
   async fetch(request: Request, env: { DB: D1Database }) {
@@ -47,6 +48,16 @@ export default {
         { enabled: true, tasteEnabled: i.taste !== false },
         clock,
       )(target);
+      if (!response) return Response.json(null);
+      return Response.json({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    }
+    // AI と話して書く の画面の口（本人のセッション）。自分の AI の節が、開いている画面にどう読めるかを見る。
+    if (i.action === 'writingChat') {
+      const response = await createWritingChatHandler(env.DB, origin, {}, clock)(target);
       if (!response) return Response.json(null);
       return Response.json({
         status: response.status,

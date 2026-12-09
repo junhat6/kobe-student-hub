@@ -87,6 +87,20 @@
       "tool": "get_my_draft"
     },
     {
+      "id": "draft.chat",
+      "label": "下書きの「AI と話して書く」の会話を読む・1 往復を足す（記事への提案つき）",
+      "class": "mcp",
+      "tool": [
+        "get_writing_chat",
+        "add_writing_turn"
+      ],
+      "basis": "DECISIONS 2026-12-09「重い生成は利用者自身の AI」：本人がつないだ AI が会話を足し、提案は本人の画面で受け入れる／戻す。Hub の AI（Workers AI）はつないでいない人の代わり",
+      "api": [
+        "GET /api/private/writing-chat",
+        "POST /api/private/writing-chat"
+      ]
+    },
+    {
       "id": "draft.create",
       "label": "下書きを作る（取り込みを含む）",
       "class": "mcp",

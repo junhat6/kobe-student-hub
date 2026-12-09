@@ -20,12 +20,20 @@ export const WRITING_CHAT_LIMITS = {
   reply: 400,
   sections: 6,
   heading: 60,
-  sectionBody: 3000,
-  /** 1 つの下書きに置ける節の数。会話全体の応答が 2 MiB に収まる数（1 節は最大でおよそ 13 KB）。 */
-  turnsPerDraft: 120,
-  /** 1 つの回答の記事への変更（JSON）の UTF-8 バイト数。 */
-  editsBytes: 8000,
+  sectionBody: 6000,
+  /** 1 つの下書きに置ける節の数。会話全体の応答が 2 MiB に収まる数（1 節は最大でおよそ 17 KB）。 */
+  turnsPerDraft: 100,
+  /** 1 つの回答の記事への変更（JSON）の UTF-8 バイト数。自分の AI は 1 回で数節を書くことがあるので 12 KB。 */
+  editsBytes: 12000,
+  /** 自分の AI の名前（接続のときにアプリが名乗ったもの）を画面に出す長さ。 */
+  agentName: 40,
+  /** 自分の AI が 1 アカウントで 24 時間に足せる節の数（MCP の add_writing_turn）。 */
+  ownTurnsPerDay: 300,
 } as const;
+/** 会話の応答の上限（バイト）。画面が読む上限と同じ。 */
+export const WRITING_CHAT_THREAD_BYTES = 2 * 1024 * 1024;
+/** 自分の AI と話している間、開いている画面が新しい節を見に行く間隔（再読み込みなしで反映する）。 */
+export const WRITING_CHAT_POLL_MS = 2500;
 /** 要求の JSON の上限（バイト）。上の上限を満たす入力が UTF-8 と JSON の escape で収まる大きさ。 */
 export const WRITING_CHAT_BODY_BYTES = 160 * 1024;
 
@@ -46,6 +54,8 @@ export interface ChatArticle {
   tags: string[];
   body: string;
 }
+/** 誰の AI の答えか。hub＝Hub の AI（Workers AI、つないでいない人の代わり）、own＝本人がつないだ自分の AI。 */
+export type ChatSpeaker = 'hub' | 'own';
 export interface ChatTurn {
   id: string;
   parentId: string | null;
@@ -53,6 +63,9 @@ export interface ChatTurn {
   reply: string;
   edits: ChatEdits;
   createdAt: number;
+  speaker: ChatSpeaker;
+  /** 自分の AI の名前（own のときだけ。アプリが名乗ったもので、Hub は確かめていない）。 */
+  agent: string | null;
 }
 export interface ChatSendInput {
   parentId: string | null;
@@ -110,7 +123,10 @@ export function isChatEdits(v: unknown): v is ChatEdits {
 export function isChatTurn(v: unknown): v is ChatTurn {
   return (
     isObject(v) &&
-    exactKeys(v, ['id', 'parentId', 'prompt', 'reply', 'edits', 'createdAt']) &&
+    exactKeys(v, ['id', 'parentId', 'prompt', 'reply', 'edits', 'createdAt', 'speaker', 'agent']) &&
+    (v.speaker === 'hub'
+      ? v.agent === null
+      : v.speaker === 'own' && aiText(v.agent, L.agentName, 1)) &&
     isChatId(v.id) &&
     (v.parentId === null || isChatId(v.parentId)) &&
     aiText(v.prompt, L.prompt, 1) &&
@@ -217,4 +233,46 @@ export function pathTo(turns: ChatTurn[], id: string | null): ChatTurn[] {
     at = at.parentId ? byId.get(at.parentId) : undefined;
   }
   return path;
+}
+
+/**
+ * 自分の AI が足す 1 往復（MCP の add_writing_turn と、AI 記者の口）。本人の発言・AI の返事と、記事を直す提案。
+ * 形が違えば理由の文（AI に返す）を、合えば節の中身を返す。提案は Hub の AI の答えと同じ形（題・足すタグ・「## 見出し」の節）。
+ */
+export function ownTurnFields(
+  value: Record<string, unknown>,
+): { prompt: string; reply: string; edits: ChatEdits } | string {
+  const { prompt, reply } = value;
+  if (!aiText(prompt, L.prompt, 1))
+    return `prompt は本人の発言（1〜${L.prompt}文字。制御文字なし）にしてください。`;
+  if (!aiText(reply, L.reply, 1))
+    return `reply は本人への返事（1〜${L.reply}文字）にしてください。長い説明は会話の中で伝え、ここには要点だけを書きます。`;
+  const title = value.title ?? '';
+  if (typeof title !== 'string' || /[\r\n]/.test(title) || !aiText(title.trim(), L.title))
+    return `title は${L.title}文字までの 1 行にしてください（変えないときは省く）。`;
+  const tags = value.tags ?? [];
+  const cleanTags = Array.isArray(tags)
+    ? [...new Set(tags.map((t) => (typeof t === 'string' ? t.trim().replace(/^#/, '') : '')))]
+    : null;
+  if (!cleanTags || !tagList(cleanTags) || cleanTags.some((t) => /[\r\n]/.test(t)))
+    return `tags は${L.tags}個まで、1 個${L.tag}文字までの短い名詞の配列にしてください。`;
+  const sections = value.sections ?? [];
+  if (!Array.isArray(sections) || sections.length > L.sections)
+    return `sections は${L.sections}個までの配列にしてください。`;
+  const cleanSections: ChatSection[] = [];
+  for (const s of sections) {
+    if (!isObject(s) || !exactKeys(s, ['heading', 'body']))
+      return 'sections の各要素は heading と body だけを持つオブジェクトにしてください。';
+    const heading = typeof s.heading === 'string' ? plainHeading(s.heading) : '';
+    const body = typeof s.body === 'string' ? s.body.replace(/\r\n?/g, '\n').trim() : '';
+    if (!aiText(heading, L.heading, 1) || /\n/.test(heading))
+      return `heading は「## 」を付けない 1〜${L.heading}文字の 1 行にしてください。`;
+    if (!aiText(body, L.sectionBody, 1))
+      return `body は 1〜${L.sectionBody}文字の Markdown にしてください。長いときは節を分けるか、回を分けてください。`;
+    cleanSections.push({ heading, body });
+  }
+  const edits: ChatEdits = { title: title.trim(), tags: cleanTags, sections: cleanSections };
+  if (!isChatEdits(edits))
+    return `提案（題・タグ・節）は合わせて ${L.editsBytes} バイトまでにしてください。長いときは回を分けてください。`;
+  return { prompt: prompt.trim(), reply: reply.trim(), edits };
 }
