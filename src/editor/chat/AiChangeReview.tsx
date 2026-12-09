@@ -16,8 +16,8 @@ export default function AiChangeReview({
   onUndo,
   disabled,
 }: {
-  /** 誰の AI の変更か（自分の AI の名前か「Hub の AI」）。 */
-  by: string;
+  /** 自分の AI の名前（自分の AI の提案のとき）。null は Hub の AI。 */
+  by: string | null;
   before: { title: string; body: string };
   after: { title: string; body: string };
   onKeep: () => void;
@@ -25,7 +25,7 @@ export default function AiChangeReview({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(true);
-  const label = by === 'Hub の AI' ? 'AI が直した所' : `${by} の提案`;
+  const label = by === null ? 'AI が直した所' : `${by} の提案`;
   const hunks = useMemo(
     () => diffHunks(lineDiff(before.body, after.body)),
     [before.body, after.body],
@@ -40,7 +40,7 @@ export default function AiChangeReview({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          <Icon name={by === 'Hub の AI' ? 'sparkle' : 'plug'} size={16} />
+          <Icon name={by === null ? 'sparkle' : 'plug'} size={16} />
           {label}
           <span className="ai-change-count">
             <span className="is-add">+{added}</span>

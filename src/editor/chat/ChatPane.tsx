@@ -103,8 +103,10 @@ export default function ChatPane({
   // The message of a pending 別の答え: it is already on screen, so the wait row shows no copy of it.
   const pendingAgain = useRef<string | null>(null);
   // The answer arrives after the draft was made, so it must reach the editor's current handlers.
-  const latest = useRef({ onAnswer, article });
-  latest.current = { onAnswer, article };
+  const latest = useRef({ onAnswer, article, savedAt });
+  latest.current = { onAnswer, article, savedAt };
+  /** 会話を読み込めた下書き（失敗した間は、届いた過去の提案をもう一度出さない）。 */
+  const loadedOk = useRef<string | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
   // An existing draft brings back its conversation (the author's own, read without CSRF like drafts).
@@ -116,6 +118,7 @@ export default function ChatPane({
     client
       .read(draftId, controller.signal)
       .then((value) => {
+        loadedOk.current = draftId;
         for (const t of value) seen.current.add(t.id);
         setTurns((now) => (now.length ? now : value));
         const newest = value.reduce<ChatTurn | null>(
@@ -163,6 +166,9 @@ export default function ChatPane({
           .read(draftId, controller.signal, newestAt.current)
           .catch(() => null);
         if (stopped) return;
+        // 最初の読み込みが失敗・未完了のまま届いた分は、過去の提案を含むので、保存より新しいものだけを出す。
+        const first = loadedOk.current !== draftId;
+        if (fresh) loadedOk.current = draftId;
         const added = (fresh ?? []).filter((t) => !seen.current.has(t.id));
         if (added.length) {
           for (const t of added) seen.current.add(t.id);
@@ -173,7 +179,13 @@ export default function ChatPane({
             setLeaf(last.id);
             setMode('own');
             setOwn((o) => ({ name: speakerName(last), tool: o?.tool ?? null }));
-            setQueue((q) => [...q, ...ownAdded.filter(edited)]);
+            const since = latest.current.savedAt;
+            setQueue((q) => [
+              ...q,
+              ...ownAdded.filter(
+                (t) => edited(t) && (!first || since === null || t.createdAt > since),
+              ),
+            ]);
           }
         }
       }

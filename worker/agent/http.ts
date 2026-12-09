@@ -306,7 +306,7 @@ const TOOLS = [
   {
     name: 'add_writing_turn',
     title: '下書きの会話に 1 往復を足す',
-    description: `本人と話した 1 往復（本人の発言 prompt と、あなたの返事 reply）を、Hub の「AI と話して書く」画面の会話に足す。記事を直すときは、同じ呼び出しで題 title・足すタグ tags・「## 見出し」単位の節 sections を提案として渡す（同じ見出しの節は置き換え、無ければ末尾に足す。直さない節は入れない）。提案は下書きに直接は書き込まれず、本人の画面に差分で出て、本人が受け入れる／戻すを選ぶ（開いている画面には数秒で出る）。本人と話すたびに 1 回呼ぶ。返事 reply は${WRITING_CHAT_LIMITS.reply}文字まで、節は${WRITING_CHAT_LIMITS.sections}個まで・1 節${WRITING_CHAT_LIMITS.sectionBody}文字まで、提案は合わせて${WRITING_CHAT_LIMITS.editsBytes}バイトまで。1 つの下書きに${WRITING_CHAT_LIMITS.turnsPerDraft}往復まで、1アカウント24時間で${WRITING_CHAT_LIMITS.ownTurnsPerDay}往復まで。書く前に get_writing_guide の「聞き役」を読む。`,
+    description: `本人と話した 1 往復（本人の発言 prompt と、あなたの返事 reply）を、Hub の「AI と話して書く」画面の会話に足す。記事を直すときは、同じ呼び出しで題 title・足すタグ tags・「## 見出し」単位の節 sections を提案として渡す（同じ見出しの節は置き換え、無ければ末尾に足す。直さない節は入れない）。提案は、本人が Hub の画面を開いていると数秒で記事に入り、差分つきで出る（本人が打っている間は待つ）。本人は受け入れるか戻すを選べる。画面を開いていない間は、次に開いたときに出る。本人と話すたびに 1 回呼ぶ。返事 reply は${WRITING_CHAT_LIMITS.reply}文字まで、節は${WRITING_CHAT_LIMITS.sections}個まで・1 節${WRITING_CHAT_LIMITS.sectionBody}文字まで、提案は合わせて${WRITING_CHAT_LIMITS.editsBytes}バイトまで。1 つの下書きに${WRITING_CHAT_LIMITS.turnsPerDraft}往復まで、1アカウント24時間で${WRITING_CHAT_LIMITS.ownTurnsPerDay}往復まで。書く前に get_writing_guide の「聞き役」を読む。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1594,7 +1594,7 @@ export function createAgentHandler(
           fields.edits.title || fields.edits.tags.length || fields.edits.sections.length,
         );
         return ok(
-          `会話に足しました${edited ? '（記事への提案つき。本人の画面に差分で出て、本人が受け入れる／戻すを選びます）' : ''}。本人が Hub の画面を開いていなければ「${chatUrl(draftId)} を開くと、会話と記事が見られます」と伝えてください。`,
+          `会話に足しました${edited ? '（記事への提案つき。本人の画面の記事に差分つきで入り、本人が受け入れるか戻すを選べます）' : ''}。本人が Hub の画面を開いていなければ「${chatUrl(draftId)} を開くと、会話と記事が見られます」と伝えてください。`,
           {
             turn: {
               id: result.turn.id,

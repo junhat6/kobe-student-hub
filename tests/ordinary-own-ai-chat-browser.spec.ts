@@ -209,6 +209,14 @@ test('a student connects their own AI from the chat, talks with it, and the arti
   if (mobile) await page.getByRole('button', { name: '会話', exact: true }).click();
 
   // 6. A second turn: the student undoes this proposal on screen; the conversation keeps it.
+  // It arrives while the student is typing (PC), so it waits until they stop instead of overwriting.
+  const title = page.getByLabel('タイトル', { exact: true });
+  if (!mobile) {
+    await title.focus();
+    await title.press('End');
+    await title.press('Space');
+    await title.press('Backspace');
+  }
   await mcp(agent, token, 'add_writing_turn', {
     draft_id: draftId,
     prompt: '回転の判定でずれました。',
@@ -216,6 +224,16 @@ test('a student connects their own AI from the chat, talks with it, and the arti
     sections: [{ heading: '詰まったところ', body: '回転の判定でずれました。' }],
   });
   await expect(chat).toContainText('どう直しましたか', { timeout: 10000 });
+  if (!mobile) {
+    await expect(review).toHaveCount(0);
+    for (let i = 0; i < 4; i += 1) {
+      await title.press('Space');
+      await title.press('Backspace');
+      await page.waitForTimeout(600);
+    }
+    await expect(review).toHaveCount(0);
+    await expect(review).toBeVisible({ timeout: 10000 });
+  }
   if (!mobile) await shot(page, info, '04-talking-with-own-ai');
   if (mobile) {
     await shot(page, info, '04-talking-with-own-ai');
