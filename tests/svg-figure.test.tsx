@@ -161,3 +161,32 @@ it('keeps references inside one figure only, with ids that do not collide', () =
   // ページの id（#main）は指せず、それぞれの図の中の dot だけを指す。
   expect(refs).toEqual(ids);
 });
+
+it('refuses figures whose references expand too far, and stays fast on hostile text', () => {
+  // 入れ子の use：要素は 70 個ほどでも、展開すると 10^6 個になる。
+  const levels = Array.from(
+    { length: 6 },
+    (_, i) => `<g id="g${i + 1}">${`<use href="#g${i}"/>`.repeat(10)}</g>`,
+  ).join('');
+  const bomb = `<svg viewBox="0 0 10 10"><defs><g id="g0"><rect width="1" height="1"/></g>${levels}</defs><use href="#g6"/></svg>`;
+  expect(parseSvgFigure(bomb)).toEqual({ ok: false, reason: 'too_complex' });
+  expect(render(bomb)).toContain(
+    '図を表示できません：use などの参照で、描く要素が多くなりすぎます',
+  );
+  // 輪になった参照も描かない。
+  const loop =
+    '<svg viewBox="0 0 1 1"><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></svg>';
+  expect(parseSvgFigure(loop).ok).toBe(false);
+  // marker の中身を大量の path が使い回す形も数える。
+  const marker = `<svg viewBox="0 0 1 1"><defs><marker id="m">${'<rect/>'.repeat(500)}</marker></defs>${'<path d="M0 0L1 1" marker-end="url(#m)"/>'.repeat(100)}</svg>`;
+  expect(parseSvgFigure(marker).ok).toBe(false);
+  // 少しの再利用はそのまま描く。
+  expect(parseSvgFigure(FLOW_FIGURE).ok).toBe(true);
+
+  let started = performance.now();
+  readingMinutes('<?xml \n'.repeat(37000) + '<svg');
+  expect(performance.now() - started).toBeLessThan(300);
+  started = performance.now();
+  parseSvgFigure('<svg><rect style="' + '/*a'.repeat(20000) + '"/></svg>');
+  expect(performance.now() - started).toBeLessThan(100);
+});

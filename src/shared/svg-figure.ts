@@ -16,11 +16,15 @@ export const SVG_FIGURE_MAX_BYTES = 64 * 1024;
 export const SVG_FIGURES_PER_ARTICLE = 20;
 /** 1 つの図の要素数と入れ子の深さの上限（表示の速さを落とさないため）。 */
 export const SVG_FIGURE_MAX_ELEMENTS = 4000;
+/** use・marker・clipPath の参照を展開した後の要素数の上限。入れ子の use で指数的に増えるのを止める。 */
+export const SVG_FIGURE_MAX_RENDERED = 20000;
 export const SVG_FIGURE_MAX_DEPTH = 32;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const START = /^ {0,3}(?:<svg(?=[\s>/]|$)|<\?xml[\s?]|<!doctype\s+svg[\s>])/i;
-const PROLOGUE = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!doctype\s+svg[^>[]*>\s*)?<svg(?=[\s>/])/i;
+// 先読みは短く、1 つの部分の長さにも上限を置く（行ごとに走るので、長い先読みは本文の長さの 2 乗になる）。
+const PROLOGUE =
+  /^\s{0,64}(?:<\?xml[^<>\n]{0,256}\?>\s{0,64})?(?:<!doctype\s+svg[^<>[\n]{0,256}>\s{0,64})?<svg(?=[\s>/])/i;
 const CLOSE = /<\/svg\s*>/gi;
 
 export type SvgSplit = { markdown: string; blocks: string[] };
@@ -57,7 +61,7 @@ export function splitSvgBlocks(body: string, marker: (index: number) => string):
     } else if (f) {
       fence = { char: f[1][0], size: f[1].length };
       out.push(line);
-    } else if (!noMoreClose && START.test(line) && PROLOGUE.test(text.slice(pos, pos + 4096))) {
+    } else if (!noMoreClose && START.test(line) && PROLOGUE.test(text.slice(pos, pos + 1024))) {
       CLOSE.lastIndex = pos;
       const close = CLOSE.exec(text);
       if (!close) {
@@ -126,6 +130,8 @@ export type SvgFigure =
       label: string | null;
     }
   | { ok: false; reason: 'too_large'; bytes: number }
+  /** use・marker・clipPath で展開すると要素が多くなりすぎる図（描くだけで画面が止まる）。 */
+  | { ok: false; reason: 'too_complex' }
   | { ok: false; reason: 'invalid' };
 
 /** 通す要素（小文字 → 正しい綴り）。ここに無い要素は、中身ごと落とす。 */
@@ -233,16 +239,7 @@ add('plain', [
   'orient',
   'clipPathUnits',
 ]);
-add('paint', [
-  'fill',
-  'stroke',
-  'color',
-  'stop-color',
-  'marker-start',
-  'marker-mid',
-  'marker-end',
-  'clip-path',
-]);
+add('paint', ['fill', 'stroke', 'color', 'stop-color', 'marker-start', 'marker-end', 'clip-path']);
 add('transform', ['transform', 'gradientTransform']);
 add('path', ['d', 'points']);
 add('id', ['id']);
@@ -445,9 +442,22 @@ function collectIds(node: RawElement, prefix: string, ids: Map<string, string>) 
 }
 
 /** style 属性の宣言を [名前, 値] に。通さない名前は捨てる。 */
+function withoutComments(style: string): string {
+  // 1 回の走査で /* … */ を除く（閉じない /* は最後まで）。正規表現の後戻りで 2 乗にしない。
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = style.indexOf('/*', at);
+    if (open < 0) return out + style.slice(at);
+    out += style.slice(at, open);
+    const close = style.indexOf('*/', open + 2);
+    if (close < 0) return out;
+    at = close + 2;
+  }
+}
 function styleDeclarations(style: string): [string, string][] {
-  return style
-    .replace(/\/\*[\s\S]*?\*\//g, '')
+  if (style.length > 4096) return [];
+  return withoutComments(style)
     .split(';')
     .map((part) => {
       const colon = part.indexOf(':');
@@ -515,6 +525,50 @@ function sanitizeChildren(
   return out;
 }
 
+/**
+ * 参照（use の href、marker-start/end・clip-path の url(#id)）を展開したときに描かれる要素数。
+ * 同じ要素は覚えておき、輪になった参照は上限を超えた扱いにする。
+ */
+function renderedSize(children: SvgChild[]): number {
+  const byId = new Map<string, SvgElement>();
+  const index = (list: SvgChild[]) => {
+    for (const c of list) {
+      if (typeof c === 'string') continue;
+      if (c.props.id && !byId.has(c.props.id)) byId.set(c.props.id, c);
+      index(c.children);
+    }
+  };
+  index(children);
+  const memo = new Map<SvgElement, number>();
+  const busy = new Set<SvgElement>();
+  const refs = (el: SvgElement) => {
+    const out: string[] = [];
+    if (el.tag === 'use' && el.props.href) out.push(el.props.href.slice(1));
+    for (const prop of ['markerStart', 'markerEnd', 'clipPath'])
+      for (const m of (el.props[prop] ?? '').matchAll(/url\(#([\w.-]+)\)/g)) out.push(m[1]);
+    return out;
+  };
+  const size = (el: SvgElement): number => {
+    const known = memo.get(el);
+    if (known !== undefined) return known;
+    if (busy.has(el)) return Infinity;
+    busy.add(el);
+    let total = 1;
+    for (const c of el.children) if (typeof c !== 'string') total += size(c);
+    for (const id of refs(el)) {
+      const target = byId.get(id);
+      if (target) total += size(target);
+    }
+    total = Math.min(total, SVG_FIGURE_MAX_RENDERED + 1);
+    busy.delete(el);
+    memo.set(el, total);
+    return total;
+  };
+  let total = 0;
+  for (const c of children) if (typeof c !== 'string') total += size(c);
+  return total;
+}
+
 const pixels = (value: string | undefined) => {
   const m = value && /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/.exec(value);
   const n = m ? Number(m[1]) : NaN;
@@ -551,6 +605,7 @@ export function parseSvgFigure(source: string, idPrefix = SVG_ID_PREFIX): SvgFig
         ? `0 0 ${width} ${height}`
         : null;
   const children = sanitizeChildren(svg, ids, new Set(), false);
+  if (renderedSize(children) > SVG_FIGURE_MAX_RENDERED) return { ok: false, reason: 'too_complex' };
   const title = children.find((c): c is SvgElement => typeof c !== 'string' && c.tag === 'title');
   const label = title ? textOf(title.children).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const {

@@ -37,7 +37,9 @@ export default function SvgFigure({ source, index }: { source: string; index: nu
       <p className="svg-figure-note" role="note">
         {figure.reason === 'too_large'
           ? `図を表示できません：1 つの図は ${kb(SVG_FIGURE_MAX_BYTES)}KB までです（この図は ${kb(figure.bytes)}KB）`
-          : '図を表示できません：SVG として読めませんでした'}
+          : figure.reason === 'too_complex'
+            ? '図を表示できません：use などの参照で、描く要素が多くなりすぎます'
+            : '図を表示できません：SVG として読めませんでした'}
       </p>
     );
   return (
