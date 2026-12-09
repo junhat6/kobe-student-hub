@@ -266,6 +266,12 @@ it('takes dash patterns only as plain numbers and drops vector-effect', () => {
       children: [],
     },
   ]);
+  for (const extra of [
+    'STROKE-DASHARRAY="0.00002PX"',
+    'style="stroke-dasharray:2E-5PX !important"',
+    'stroke-dasharray="1e-9px"',
+  ])
+    expect(one(line(extra).repeat(50))).toBeNull();
   for (const dash of ['none', '4', '4,2', '4px 2px', '1.5 , 3'])
     expect(one(line(`stroke-dasharray="${dash}"`))?.[0]).toMatchObject({
       props: { strokeDasharray: dash },
