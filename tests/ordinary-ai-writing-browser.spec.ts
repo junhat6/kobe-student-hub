@@ -135,21 +135,25 @@ test('a student drafts from a memo, takes suggestions, uses the slash menu, and 
   await page.goto(articlePath);
   const prose = page.locator('.prose');
   await expect(prose).toContainText('PhysicsMaterial2D');
-  await prose.evaluate((root) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const at = n.textContent!.indexOf('PhysicsMaterial2D');
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(n, at);
-      range.setEnd(n, at + 'PhysicsMaterial2D'.length);
-      document.getSelection()!.removeAllRanges();
-      document.getSelection()!.addRange(range);
-      return;
-    }
-  });
   const explain = page.getByRole('button', { name: '「PhysicsMaterial2D」を AI に解説してもらう' });
-  await expect(explain).toBeVisible();
+  // The reader listens for selectionchange from an effect; a selection made before it mounts is never
+  // seen (CI rc/c678dde), so select again until the button appears.
+  await expect(async () => {
+    await prose.evaluate((root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = n.textContent!.indexOf('PhysicsMaterial2D');
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + 'PhysicsMaterial2D'.length);
+        document.getSelection()!.removeAllRanges();
+        document.getSelection()!.addRange(range);
+        return;
+      }
+    });
+    await expect(explain).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10000 });
   await explain.click();
   const card = page.getByRole('dialog', { name: '「PhysicsMaterial2D」の解説' });
   await expect(card).toContainText('物理の材質');
