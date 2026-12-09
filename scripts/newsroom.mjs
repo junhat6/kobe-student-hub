@@ -13,6 +13,11 @@
 //   node scripts/newsroom.mjs delete --id <下書きID>    未公開の下書きを消す（公開した記事は消せない）
 //   node scripts/newsroom.mjs list                      下書き・公開済みの一覧と、24時間の公開数・上限
 //   node scripts/newsroom.mjs setup-key                 鍵を作り直す（キーチェーンと本番の secret を入れ替える）
+//   node scripts/newsroom.mjs login [--headed] [--port 9333] [--open /drafts]
+//       AI 記者として本番の画面にログインしたブラウザ（Playwright の Chromium）を開き、終わるまで待つ。
+//       ほかの道具は chromium.connectOverCDP('http://127.0.0.1:9333') の contexts()[0] で同じ画面を操作できる。
+//       セッションは1時間で切れ、記事の下書きの口でしか使えない。Ctrl-C か1時間で、失効させてブラウザを閉じる。
+//   node scripts/newsroom.mjs logout                    AI 記者のブラウザのセッションを全部失効させる
 //
 // 鍵：macOS のキーチェーン（サービス名 kobe-student-hub-newsroom、アカウント名 newsroom）。環境変数 KSH_NEWSROOM_KEY でも渡せる。
 // 本番の Worker には鍵の SHA-256 だけを secret NEWSROOM_KEY_SHA256 として置く。鍵の値は表示もログもしない。
@@ -20,7 +25,9 @@
 // 終了コード：0 成功／1 失敗（理由は標準エラーに 1 行）／2 引数の誤り／3 鍵が無い。
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export const KEYCHAIN_SERVICE = 'kobe-student-hub-newsroom';
 export const KEYCHAIN_ACCOUNT = 'newsroom';
@@ -52,8 +59,8 @@ export function parseArgs(argv) {
     const arg = rest[i];
     if (!arg.startsWith('--')) throw new Error(`引数が読めません: ${arg}`);
     const name = arg.slice(2);
-    if (name === 'help') {
-      options.help = true;
+    if (name === 'help' || name === 'headed') {
+      options[name] = true;
       continue;
     }
     const value = rest[i + 1];
@@ -195,6 +202,81 @@ function setupKey() {
   );
 }
 
+async function sessionRequest(origin, key, method) {
+  const response = await fetch(origin + '/api/newsroom/session', {
+    method,
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + key },
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(`${method} /session → ${response.status} ${json?.error ?? ''}`);
+  return json;
+}
+
+/**
+ * AI 記者のブラウザ。鍵は Node 側の要求（context.request）にだけ載せ、ページには渡さない。Cookie は応答の
+ * Set-Cookie でブラウザの Cookie の箱に入るだけで、表示もファイルへの保存もしない（Max-Age の無い Cookie なので
+ * プロフィールのファイルにも書かれない）。終わるとき（Ctrl-C・期限・ブラウザを閉じた）に失効させて片付ける。
+ */
+async function login(origin, key, options) {
+  const port = Number(options.port ?? 9333);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail('--port は 1024〜65535', 2);
+  const open = options.open ?? '/drafts';
+  if (!open.startsWith('/') || open.startsWith('//')) fail('--open は / で始まるパス', 2);
+  let chromium;
+  try {
+    ({ chromium } = await import('@playwright/test'));
+  } catch {
+    fail('playwright がありません（npm ci と npx playwright install chromium）', 1);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'ksh-newsroom-browser-'));
+  const context = await chromium.launchPersistentContext(dir, {
+    headless: !options.headed,
+    viewport: { width: 1280, height: 900 },
+    args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'],
+  });
+  let closing = false;
+  const close = async (reason) => {
+    if (closing) return;
+    closing = true;
+    try {
+      await sessionRequest(origin, key, 'DELETE');
+    } catch (e) {
+      console.error(`[newsroom] 失効に失敗しました（1時間で切れます）: ${e.message}`);
+    }
+    await context.close().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+    console.error(`[newsroom] ${reason}。セッションを失効させ、ブラウザを閉じました`);
+    process.exit(0);
+  };
+  try {
+    const response = await context.request.post(origin + '/api/newsroom/session', {
+      headers: { Authorization: 'Bearer ' + key },
+      maxRedirects: 0,
+    });
+    const body = await response.json().catch(() => null);
+    if (response.status() !== 201 || typeof body?.expiresAt !== 'number')
+      throw new Error(`POST /session → ${response.status()} ${body?.error ?? ''}`);
+    const check = await context.request.get(origin + '/api/private/session', { maxRedirects: 0 });
+    if (check.status() !== 200) throw new Error(`ログインを確かめられません（${check.status()}）`);
+    const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(origin + open);
+    const until = new Date(body.expiresAt);
+    console.log(
+      `ログインしました（Hub の AI 記者。${until.toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo' })} まで）`,
+    );
+    console.log(`CDP: http://127.0.0.1:${port}`);
+    setTimeout(() => close('1時間たちました'), Math.max(0, body.expiresAt - Date.now()));
+  } catch (e) {
+    await context.close().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+    fail(e instanceof Error ? e.message : String(e));
+  }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+    process.on(signal, () => close('止めました'));
+  context.on('close', () => close('ブラウザが閉じられました'));
+}
+
 async function main() {
   let parsed;
   try {
@@ -207,7 +289,7 @@ async function main() {
     console.log(
       readFileSync(new URL(import.meta.url), 'utf8')
         .split('\n')
-        .slice(1, 20)
+        .slice(1, 25)
         .map((l) => l.replace(/^\/\/ ?/, ''))
         .join('\n'),
     );
@@ -233,6 +315,13 @@ async function main() {
     return options.id;
   };
   switch (command) {
+    case 'login':
+      return login(origin, key, options);
+    case 'logout': {
+      const { revoked } = await sessionRequest(origin, key, 'DELETE');
+      console.log(`失効させました（${revoked} 件）`);
+      return;
+    }
     case 'list':
       console.log(JSON.stringify(await api(origin, key, 'GET', ''), null, 2));
       return;
@@ -310,7 +399,7 @@ async function main() {
     }
     default:
       fail(
-        `知らないコマンドです: ${command}（publish / draft / update / get / delete / list / setup-key）`,
+        `知らないコマンドです: ${command}（publish / draft / update / get / delete / list / login / logout / setup-key）`,
         2,
       );
   }

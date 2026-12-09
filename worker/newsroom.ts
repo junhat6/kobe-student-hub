@@ -10,6 +10,9 @@ import {
   type AiActorGuard,
 } from './ai-publishing';
 import { hasVisibleCharacter } from '../src/project-input';
+import { NEWSROOM_ACCOUNT_ID } from './auth/newsroom-scope';
+import { NewsroomSessionStore } from './auth/newsroom-session';
+export { NEWSROOM_ACCOUNT_ID };
 
 /**
  * Hub の AI 記者（オーナー決定 2026-12-09、DECISIONS）。運営の AI が人の操作なしで記事を書いて公開するための口。
@@ -23,11 +26,11 @@ import { hasVisibleCharacter } from '../src/project-input';
  * - 公開は worker/ai-publishing.ts の共通の文：秘密らしき形などの検査、「AI が生成」の印、1日 {@link AI_DAILY_PUBLICATIONS} 本。
  * - 本文・タイトルはログに出さない。返すのは決めた形の JSON だけ。
  */
-export const NEWSROOM_ACCOUNT_ID = 'hub-ai-newsroom';
 export const NEWSROOM_PROFILE_ID = 'hub-ai';
 /** 未公開の下書きを溜めすぎない上限（作り捨てで D1 を埋めない）。 */
 export const NEWSROOM_OPEN_DRAFTS = 30;
 const PREFIX = '/api/newsroom/articles';
+const SESSION_PATH = '/api/newsroom/session';
 const BODY_LIMIT = 300 * 1024;
 const MAX_CHUNKS = 4096;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -353,7 +356,8 @@ export function createNewsroomHandler(
   const store = new NewsroomStore(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
-    if (url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return null;
+    const session = url.pathname === SESSION_PATH;
+    if (!session && url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return null;
     if (!canonicalOrigin(origin) || !/^[0-9a-f]{64}$/.test(bindings.NEWSROOM_KEY_SHA256 ?? ''))
       return error(404, 'not_found');
     if (
@@ -364,6 +368,7 @@ export function createNewsroomHandler(
     )
       return error(401, 'unauthorized');
     if (url.search || url.hash) return error(404, 'not_found');
+    if (session) return sessionResponse(request, db, clock);
     const rest = url.pathname.slice(PREFIX.length).split('/').filter(Boolean);
     const id = rest[0];
     const action = rest[1];
@@ -448,4 +453,40 @@ export function createNewsroomHandler(
       return error(503, 'newsroom_unavailable');
     }
   };
+}
+
+/**
+ * /api/newsroom/session：AI 記者のブラウザのセッション（worker/auth/newsroom-session.ts）。
+ * POST は1時間のセッションを1つ作り、Cookie を Set-Cookie だけで返す（本文は期限だけ）。DELETE は生きているものを全部失効させる。
+ * 本文を受け取らない。Cookie の値はログにも本文にも出さない。
+ */
+async function sessionResponse(request: Request, db: D1Database, clock: () => number) {
+  if (request.method !== 'POST' && request.method !== 'DELETE') {
+    const response = error(405, 'method_not_allowed');
+    response.headers.set('Allow', 'POST, DELETE');
+    return response;
+  }
+  const length = request.headers.get('Content-Length');
+  // Workers は Content-Length: 0 の要求にも空でない stream を付けるので、長さの見出しと合わせて見る。
+  if (
+    (request.body !== null && length !== '0') ||
+    (length !== null && length !== '0') ||
+    request.headers.has('Transfer-Encoding')
+  ) {
+    void request.body?.cancel().catch(() => {});
+    return error(400, 'invalid_request', '本文は送らないでください。');
+  }
+  void request.body?.cancel().catch(() => {});
+  try {
+    const store = new NewsroomSessionStore(db, clock);
+    if (request.method === 'DELETE') return json({ revoked: await store.revokeAll() });
+    const created = await store.create();
+    if (!created) return error(409, 'session_limit');
+    const response = json({ expiresAt: created.expiresAt }, 201);
+    for (const cookie of created.setCookies) response.headers.append('Set-Cookie', cookie);
+    response.headers.set('Vary', 'Authorization');
+    return response;
+  } catch {
+    return error(503, 'newsroom_unavailable');
+  }
 }

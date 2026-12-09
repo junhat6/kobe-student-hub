@@ -11,7 +11,14 @@ import {
   liveStudentSessionSql,
   liveStudentRestrictedSessionSql,
   liveStudentSessionBindings,
+  liveAuthorSessionSql,
+  liveAuthorRestrictedSessionSql,
+  liveAuthorSessionBindings,
 } from '../worker/auth/student-participation';
+
+// 記事の下書きを書く文（DECISIONS 2026-12-09）：student の代わりに author（在籍中の学生か、Hub の AI 記者の1アカウント）。
+// ここに無い repository の student の文は、今までどおり AI 記者を通さない。
+const AUTHOR_FILES = new Set(['drafts', 'writing-chat', 'ai-assist']);
 
 // Independent action matrix: a stronger student guard would incorrectly block cleanup,
 // and a base-only guard would incorrectly permit new participation. Order is deliberate.
@@ -381,6 +388,7 @@ function guardAliases(file: string, text: string) {
     prefix + 'session-guard',
   );
   const baseBindings = importedAlias(text, 'liveSessionBindings', prefix + 'session-guard');
+  const kind = AUTHOR_FILES.has(file) ? 'Author' : 'Student';
   const studentNeeded = Object.values(inventory[file].private)
     .flat()
     .some((guard) => guard === 'student' || guard === 'profile-choice');
@@ -390,12 +398,12 @@ function guardAliases(file: string, text: string) {
     student: studentNeeded
       ? importedAlias(
           text,
-          file === 'drafts' ? 'liveStudentRestrictedSessionSql' : 'liveStudentSessionSql',
+          `live${kind}${file === 'drafts' ? 'Restricted' : ''}SessionSql`,
           prefix + 'student-participation',
         )
       : null,
     studentBindings: studentNeeded
-      ? importedAlias(text, 'liveStudentSessionBindings', prefix + 'student-participation')
+      ? importedAlias(text, `live${kind}SessionBindings`, prefix + 'student-participation')
       : null,
   };
 }
@@ -548,6 +556,36 @@ describe('independent private SQL guard inventory', () => {
     expect(liveStudentRestrictedSessionSql(restricted)).toBe(
       `(${liveRestrictedSessionSql(restricted)} AND ${period})`,
     );
+  });
+  it('author helper is the student helper plus the one AI writer account, nothing else', () => {
+    const period =
+      'EXISTS(SELECT 1 FROM private_enrollment_periods e WHERE e.owner_account_id=? AND e.policy_version=1 AND e.starts_at_ms<=? AND e.ends_at_ms>? AND e.updated_at_ms<=?)';
+    const exception = `(${period} OR ?='hub-ai-newsroom')`;
+    expect(liveAuthorSessionSql).toBe(`(${liveSessionSql} AND ${exception})`);
+    const proof: SessionStorageProof = {
+      tokenHash: 'token',
+      accountId: 'owner',
+      contextHash: 'context',
+      nowMs: 1800000000000,
+      clock: () => 1800000000001,
+    };
+    expect(liveAuthorRestrictedSessionSql(proof)).toBe(
+      `(${liveRestrictedSessionSql(proof)} AND ${exception})`,
+    );
+    expect(liveAuthorSessionBindings(proof)).toEqual([
+      ...liveStudentSessionBindings(proof),
+      'owner',
+    ]);
+    // 記事以外の repository は author を使わない。
+    for (const file of readdirSync(resolve('worker'), { recursive: true }) as string[])
+      if (
+        file.endsWith('.ts') &&
+        file !== 'auth/student-participation.ts' &&
+        !AUTHOR_FILES.has(file.replace(/\.ts$/, ''))
+      )
+        expect(readFileSync(resolve('worker', file), 'utf8'), file).not.toMatch(
+          /liveAuthor(?:Restricted)?Session/,
+        );
   });
   it('student proof samples one fresh time for session, period and future-record bounds', () => {
     const prior = 1800000000000,

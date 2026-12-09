@@ -1,6 +1,7 @@
+import { newsroomUnpublishedSql } from './auth/newsroom-scope';
 import {
-  liveStudentRestrictedSessionSql as writerLive,
-  liveStudentSessionBindings as writerBindings,
+  liveAuthorRestrictedSessionSql as writerLive,
+  liveAuthorSessionBindings as writerBindings,
 } from './auth/student-participation';
 import type { SessionRestrictionReader } from './auth/session-guard';
 import {
@@ -147,7 +148,7 @@ export class PrivateDraftStore {
       if (!p) return null;
       const row = await this.db
         .prepare(
-          `UPDATE private_article_drafts SET title=?,body=?,version=version+1,updated_at_ms=? WHERE id=? AND owner_account_id=? AND version=? AND updated_at_ms<=? AND ${writerLive(p)} RETURNING id,title,body,version,updated_at_ms`,
+          `UPDATE private_article_drafts SET title=?,body=?,version=version+1,updated_at_ms=? WHERE id=? AND owner_account_id=? AND version=? AND updated_at_ms<=? AND ${newsroomUnpublishedSql('private_article_drafts')} AND ${writerLive(p)} RETURNING id,title,body,version,updated_at_ms`,
         )
         .bind(
           input.title,
@@ -173,7 +174,7 @@ export class PrivateDraftStore {
       if (!p) return null;
       const row = await this.db
         .prepare(
-          `DELETE FROM private_article_drafts WHERE id=? AND owner_account_id=? AND version=? AND updated_at_ms<=? AND ${live(p)} RETURNING id`,
+          `DELETE FROM private_article_drafts WHERE id=? AND owner_account_id=? AND version=? AND updated_at_ms<=? AND ${newsroomUnpublishedSql('private_article_drafts')} AND ${live(p)} RETURNING id`,
         )
         .bind(id, p.accountId, input.expectedVersion, p.nowMs, ...bindings(p))
         .first();
