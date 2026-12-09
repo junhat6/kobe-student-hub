@@ -4,6 +4,8 @@ import { workerModules } from './helpers/worker-modules';
 import { applyFixtureMigrations } from './helpers/migrations';
 import type { PublicSearchResult } from '../src/types';
 import { fuseRanks, keywordParts, normalizeSearchQuery } from '../worker/search';
+import { FLOW_FIGURE } from './fixtures/svg-figures';
+import { cleanSearchText } from '../worker/search-index';
 
 // 2026-11-29 意味検索：公開中の記事・作品だけが索引に入り、非公開・削除で消え、意味検索が落ちても返ること。
 const O = 'https://app.example.invalid';
@@ -350,5 +352,166 @@ describe('questions in search', () => {
     await asked('hidden_by_operator');
     expect((await search('npm が止まる')).body.questions ?? []).toEqual([]);
     expect((await search('インストールで困った')).body.questions ?? []).toEqual([]);
+  });
+});
+
+// 本文に貼った SVG（DECISIONS 2026-12-09）：キーワード索引にはタグ・属性の文字を入れず、図の中の文字だけを残す。
+describe('SVG figures in the keyword index', () => {
+  const figure = id();
+  const indexed = async () =>
+    (
+      await db
+        .prepare(
+          "SELECT t.body FROM search_text t JOIN search_documents d ON d.doc=t.rowid WHERE d.kind='article' AND d.item_id=?",
+        )
+        .bind(figure)
+        .first<{ body: string }>()
+    )?.body ?? '';
+  // キーワード索引だけを見る（/api/search は意味検索の結果も混ぜるため）。
+  const keyword = async (q: string) =>
+    (
+      await db
+        .prepare(
+          'SELECT c.title FROM search_text t JOIN search_documents d ON d.doc=t.rowid JOIN content c ON c.id=d.item_id WHERE search_text MATCH ? ORDER BY c.title',
+        )
+        .bind('"' + q + '"')
+        .all<{ title: string }>()
+    ).results.map((r) => r.title);
+  const found = async (q: string) => (await keyword(q)).includes('図で説明する手順');
+
+  it('drops tags and attributes, keeps the text inside the figure, after a publish and a revision', async () => {
+    await article(figure, '図で説明する手順', `前の段落。\n\n${FLOW_FIGURE}\n\n後ろの段落。`);
+    await sync();
+    const body = await indexed();
+    for (const markup of ['<svg', 'viewBox', 'stroke', 'rect', 'marker', 'translate', '#3b4a5c'])
+      expect(body).not.toContain(markup);
+    expect(body).toContain('前の段落。');
+    expect(body).toContain('後ろの段落。');
+    expect(body).toContain('感想をもらって、次のメモへ');
+    // tspan は同じ文の一部としてつながる。別の text どうしは空白で分かれる。
+    expect(body).toContain('見出しと例を足す');
+    expect(body).toContain('記事ができるまでの流れ');
+    expect(await found('stroke-width')).toBe(false);
+    expect(await found('viewBox')).toBe(false);
+    expect(await found('感想をもらって')).toBe(true);
+
+    // 改稿で trigger が本文をそのまま入れ直しても、次の消化でまた除かれる。
+    await db
+      .prepare('UPDATE content SET body=? WHERE id=?')
+      .bind(`改稿した。\n\n${FLOW_FIGURE.replace('読む人に届く', '読者に届ける')}`, figure)
+      .run();
+    expect(await indexed()).toContain('viewBox');
+    await sync();
+    expect(await indexed()).not.toContain('viewBox');
+    expect(await indexed()).toContain('読者に届ける');
+    expect(await found('読者に届ける')).toBe(true);
+  });
+
+  it('rebuilds rows indexed before migration 0065, and keeps SVG inside code blocks as text', async () => {
+    const code = id();
+    await article(code, 'SVG の書き方', '```svg\n<svg viewBox="0 0 1 1"><rect/></svg>\n```');
+    // 0065 の前に入った行：text_revision が無く、本文がそのまま入っている。
+    await db
+      .prepare(
+        "UPDATE search_documents SET text_revision=NULL WHERE kind='article' AND item_id IN (?,?)",
+      )
+      .bind(figure, code)
+      .run();
+    await db
+      .prepare(
+        "UPDATE search_text SET body=(SELECT c.body FROM content c WHERE c.id=?) WHERE rowid=(SELECT doc FROM search_documents WHERE kind='article' AND item_id=?)",
+      )
+      .bind(figure, figure)
+      .run();
+    expect(await indexed()).toContain('viewBox');
+    await sync();
+    expect(await indexed()).not.toContain('viewBox');
+    const rows = await db
+      .prepare(
+        "SELECT count(*) n FROM search_documents WHERE kind='article' AND listed=1 AND (text_revision IS NULL OR text_revision<>revision)",
+      )
+      .first<{ n: number }>();
+    expect(rows?.n).toBe(0);
+    // コードブロックの中の SVG は文字のまま（記事の画面でも文字として出る）。
+    expect(await keyword('viewBox')).toEqual(['SVG の書き方']);
+  });
+
+  // 読んでから書くまでの間に非公開・改稿・作り直しが入っても、古い本文や別の記事の本文を入れない（独立検証の指摘）。
+  const secretFigure = (word: string) =>
+    `<svg viewBox="0 0 10 10"><text x="1" y="5">${word}</text></svg>`;
+  const docOf = async (item: string) =>
+    (
+      await db
+        .prepare("SELECT doc FROM search_documents WHERE kind='article' AND item_id=?")
+        .bind(item)
+        .first<{ doc: number }>()
+    )?.doc;
+  const interrupted = (before: () => Promise<void>) =>
+    ({
+      prepare: (sql: string) => db.prepare(sql),
+      batch: async (statements: D1PreparedStatement[]) => {
+        await before();
+        return db.batch(statements);
+      },
+    }) as unknown as D1Database;
+
+  it('does not put a hidden article figure text into another article that reuses its doc', async () => {
+    const hidden = id();
+    const other = id();
+    await article(hidden, '隠れる記事', `前置き\n\n${secretFigure('ひみつのことば')}`);
+    const doc = await docOf(hidden);
+    await cleanSearchText(
+      interrupted(async () => {
+        await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(hidden).run();
+        await article(other, '別の公開記事', '別の記事の本文');
+      }),
+    );
+    // 末尾の doc は消えた後に使い回される。この試しはその場合を作っている。
+    expect(await docOf(other)).toBe(doc);
+    expect(await keyword('ひみつのこと')).toEqual([]);
+    await cleanSearchText(db);
+    expect(await keyword('別の記事の本文')).toEqual(['別の公開記事']);
+    expect(await keyword('ひみつのこと')).toEqual([]);
+  });
+
+  it('does not write an old body over an article that was hidden, rewritten and shown again', async () => {
+    const item = id();
+    await article(item, '作り直す記事', `前置き\n\n${secretFigure('けしたことば')}`);
+    await cleanSearchText(
+      interrupted(async () => {
+        await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(item).run();
+        await db
+          .prepare("UPDATE content SET body=?,status='published' WHERE id=?")
+          .bind(`前置き\n\n${secretFigure('あたらしいことば')}`, item)
+          .run();
+      }),
+    );
+    expect(await keyword('けしたこと')).toEqual([]);
+    await cleanSearchText(db);
+    expect(await keyword('けしたこと')).toEqual([]);
+    expect(await keyword('あたらしいこと')).toEqual(['作り直す記事']);
+    const left = await db
+      .prepare(
+        "SELECT count(*) n FROM search_documents WHERE kind='article' AND item_id=? AND text_revision<>revision",
+      )
+      .bind(item)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+
+  it('never indexes hidden, sample or draft articles through the rewrite', async () => {
+    const sample = id();
+    await article(sample, 'サンプルの図', secretFigure('さんぷるのことば'), { sample: 1 });
+    const hidden = id();
+    await article(hidden, '隠した図', secretFigure('かくしたことば'), { status: 'hidden' });
+    await db
+      .prepare(
+        "INSERT INTO private_article_drafts(id,owner_account_id,title,body,version,updated_at_ms) VALUES(?,'account-a','下書きの図',?,1,0)",
+      )
+      .bind(id(), secretFigure('したがきのことば'))
+      .run();
+    await cleanSearchText(db);
+    for (const word of ['さんぷるのこと', 'かくしたこと', 'したがきのこと'])
+      expect(await keyword(word)).toEqual([]);
   });
 });

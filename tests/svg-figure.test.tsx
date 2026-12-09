@@ -8,6 +8,7 @@ import {
   SVG_FIGURE_MAX_BYTES,
   SVG_FIGURES_PER_ARTICLE,
   withoutSvgBlocks,
+  withSvgText,
   type SvgChild,
 } from '../src/shared/svg-figure';
 import { BRANCH_FIGURE, FLOW_FIGURE, HOSTILE_FIGURE } from './fixtures/svg-figures';
@@ -185,6 +186,7 @@ it('refuses figures whose references expand too far, and stays fast on hostile t
 
   let started = performance.now();
   readingMinutes('<?xml \n'.repeat(37000) + '<svg');
+  readingMinutes('<!doctype svg [\n'.repeat(16000) + '<svg');
   expect(performance.now() - started).toBeLessThan(300);
   started = performance.now();
   parseSvgFigure('<svg><rect style="' + '/*a'.repeat(20000) + '"/></svg>');
@@ -276,4 +278,31 @@ it('takes dash patterns only as plain numbers and drops vector-effect', () => {
     expect(one(line(`stroke-dasharray="${dash}"`))?.[0]).toMatchObject({
       props: { strokeDasharray: dash },
     });
+});
+
+it('gives search only the words inside a figure, never its tags or attributes', () => {
+  expect(withSvgText('本文だけ')).toBe('本文だけ');
+  const text = withSvgText(`前\n\n${HOSTILE_FIGURE}\n\n${BRANCH_FIGURE}\n\n後`);
+  for (const markup of [
+    '<svg',
+    '<rect',
+    '<!',
+    '<?',
+    'script',
+    'alert',
+    'stroke',
+    'viewBox',
+    'example.com',
+    'currentColor',
+  ])
+    expect(text).not.toContain(markup);
+  expect(text).toContain('あ');
+  expect(text).toContain('ブランチを分けて試す');
+  expect(text).toContain('うまくいかなければ、ブランチごと捨てればよい');
+  // 図として出せない塊（大きすぎる）は、検索にも入れない。
+  const big = `<svg viewBox="0 0 10 10"><text>大きい図${'x'.repeat(70000)}</text></svg>`;
+  expect(withSvgText(`前\n\n${big}\n\n後`)).toBe('前\n\n\n\n\n\n後');
+  // コードブロックの中は文字のまま。
+  const fenced = '```\n<svg viewBox="0 0 1 1"><rect/></svg>\n```';
+  expect(withSvgText(fenced)).toBe(fenced);
 });
