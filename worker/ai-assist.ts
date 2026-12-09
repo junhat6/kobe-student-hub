@@ -54,6 +54,7 @@ export interface AiAssistBindings {
 
 export { utcDay } from './ai-assist-usage';
 import { settleAiAssistUsage, utcDay } from './ai-assist-usage';
+import { withoutSvgBlocks } from '../src/shared/svg-figure';
 
 type Proof = NonNullable<Awaited<ReturnType<SessionStore['storageAuthorization']>>>;
 export type Reservation =
@@ -339,7 +340,8 @@ export function splitDraft(raw: string): { title: string; body: string } | null 
 
 /** 選んだ語句の前後を、記事の本文から切り出す（見つからなければ冒頭）。 */
 export function explainContext(body: string, selection: string) {
-  const plain = body.replace(/\r\n?/g, '\n');
+  // 貼った SVG の図はタグの文字なので、AI には「（図）」だけ渡す。
+  const plain = withoutSvgBlocks(body.replace(/\r\n?/g, '\n'), '（図）');
   const at = plain.indexOf(selection.trim());
   const from = at < 0 ? 0 : Math.max(0, at - 1200);
   return plain.slice(from, from + 2400);

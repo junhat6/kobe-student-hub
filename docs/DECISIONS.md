@@ -2,6 +2,21 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-12-09 — 本文に貼った SVG を図として出す（オーナー依頼）
+
+オーナーの依頼：「svg とかも使えるようにしたいよね はてなブログは svg そのまま貼り付けてもいい感じにやってくれる」。AI や作図ツールが出した `<svg>…</svg>` を記事の本文にそのまま貼ると、プレビューと公開記事で図になる。リスクの段階は R2（利用者が入れた HTML を通す）として、無害化の差分を別 context で独立検証した。
+
+1. **表示の直前だけで無害化する。保存では変えない。** API・MCP が返す本文は Markdown の文字（JSON）で、HTML として描くのはこのサイトの MarkdownRenderer だけ。保存時に書き換えると、書き手が貼ったものと保存されたものが食い違い、上限を超えた図の自動保存を断ると本文を失う。描くたびに通すので、許可リストを後で変えても過去の記事に効く。
+2. **自前で読み、許可した要素・属性だけを React の要素に組み直す。innerHTML・DOMParser は使わない。** 読み方の違い（mXSS）や、ブラウザごとの寛容な読み取りに左右されない。出てくるのは許可した要素名と、確かめた値の属性だけ。raw HTML 無効（skipHtml）は変えない。
+   - 要素：svg・g・defs・title・desc・rect・circle・ellipse・line・polyline・polygon・path・text・tspan・marker・linearGradient・radialGradient・stop・clipPath・symbol・use。ほかの要素（script・style・foreignObject・image・a・animate・set・入れ子の svg など）は中身ごと落とす。
+   - 属性：大きさ・位置（viewBox・x・y・cx・r・d・points など）と見た目（fill・stroke・stroke-*・opacity・font-*・text-anchor・transform・marker-start/end・stop-color など）だけ。on*・class・style の位置や背景・filter・mask は落とす。style 属性は上の見た目の宣言だけを属性に移す。
+   - 値：関数は rgb・hsl と url(#id)、transform は変形の関数だけ。href と url() は同じ図の中の #id だけ（外の URL・data:・javascript: は落とす）。「\」（CSS のエスケープ）・制御文字を含む値は落とす。id は図ごとに一意の頭を付け、ページの id（#main など）や別の図と重ねない。
+3. **切り出し：コードブロックの外で、行頭が `<svg`（または `<?xml`・`<!DOCTYPE svg`）の行から最初の `</svg>` まで。** 中に空行があってもよい。コードブロックの中は今までどおり文字。Q&A・作品の説明では図にしない（記事だけ）。
+4. **上限：1 つの図 64KB、1 記事 20 個、要素 4,000・入れ子 32、use・marker・clipPath の参照を展開した後の重さ 20,000（要素 1・path の d は 32 文字で 1・文字は 8 文字で 1）。** 入れ子の use は数 KB でも展開すると指数的に増え、重い path や長い文を use で何百回も描かせても読む人のタブが止まる（独立検証で再現）ため、展開後の重さで止める。参照を使わない図は 64KB でもこの重さに収まる。点線は「線の長さの上限 ÷ 周期」の本数を 8 本で 1 と足す（極端に細かい点線や座標を大きくした長い点線は、参照なしでも描画が止まるため。g・use から受け継ぐ点線も数える）。グラデーション・半透明の要素は 4 と数える。点線の周期（stroke-dasharray）は数の並び（px 可）か none だけを通し、vector-effect は通さない（inherit・em などの単位・画面座標での点線で見積もりをすり抜けられるため）。marker-mid は頂点ごとに増えるので通さない。 記事全体は本文の上限 256KB のまま。超えた図は出さず、その場所に「図を表示できません：1 つの図は 64KB までです（この図は ◯KB）」のように出す。
+5. **大きさと色。** 記事の幅に合わせて縮み、直書きの width より広げず、縦横比は viewBox で保つ（width・height しか無ければ viewBox を作る）。色は書き換えず、図を白い地・濃い文字色の枠に載せる。背景の無い図・currentColor の図も、周りの色に関係なく読める。
+6. **本文から作る数字・文から図を除く。** 読む時間（公開時に分を空けたとき。Worker で数える）・意味検索の埋め込み・AI に渡す文（提案・語句の解説）では、図は数えない／「（図）」に置き換える。一覧のカードは書き手の概要を出すので本文に触れない。キーワード検索の索引（migration の trigger）は本文のままで、図の中の文字にも当たる（タグ名にも当たりうるが、結果に本文は出ない）。
+7. 書き方の案内（執筆キットの SKILL.md、/agents、llms.txt、MCP の get_writing_guide）に「SVG はそのまま貼れる」を足した。
+
 ## 2026-12-07 — 依存のメジャー更新：すでに最新。TypeScript 7 は tsc のまま、@codemirror/view は固定を続ける（オーナー依頼）
 
 オーナーの依頼は「依存を最新のメジャー版に、TypeScript は 7 系（ネイティブ版）に」。`npm outdated` で見ると、メジャー版はすでに全部最新だった（TypeScript 7.0.2・Vite 8・Vitest 5・React 19.3・React Router 7・Playwright 1.65・Wrangler 4・Tailwind 4）。Dependabot のグループ更新（#400・#401）が毎週取り込んでいるため。残りの小さな更新は #402 で上げた。

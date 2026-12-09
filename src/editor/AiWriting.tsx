@@ -5,6 +5,7 @@ import CopyButton from '../shared/CopyButton';
 import { AI_ASSIST_LIMITS, type AiSuggestResult } from '../shared/ai-assist';
 import { AiAssistError, type AiAssistAsk } from './ai-assist-client';
 import './ai-writing.css';
+import { withoutSvgBlocks } from '../shared/svg-figure';
 
 /**
  * AI の書く手伝い（DECISIONS 2026-12-07）。どれも本人がボタンを押したときだけ AI に送る。
@@ -290,7 +291,10 @@ export function AiSuggestPanel({
     setBusy(true);
     setProblem('');
     try {
-      const clipped = Array.from(body).slice(0, AI_ASSIST_LIMITS.body).join('');
+      // 貼った SVG の図はタグの文字なので、AI には「（図）」だけ渡す。
+      const clipped = Array.from(withoutSvgBlocks(body, '（図）'))
+        .slice(0, AI_ASSIST_LIMITS.body)
+        .join('');
       setResult(await ask({ feature: 'suggest', title, body: clipped }, signal()));
       setUsed(new Set());
     } catch (error) {

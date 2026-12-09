@@ -202,6 +202,14 @@ describe('unconnected publication snapshot boundary with real local sessions and
       ['# Stored body', 1],
       ['界'.repeat(1201), 3],
       ['a'.repeat(150000), 240],
+      // 貼った SVG の図はタグの文字なので数えない（DECISIONS 2026-12-09）。
+      [
+        '界'.repeat(1201) +
+          '\n\n<svg viewBox="0 0 10 10">' +
+          '<rect width="1" height="1"/>'.repeat(1000) +
+          '</svg>\n',
+        3,
+      ],
     ] as const) {
       const d = await create('Derived minutes', body);
       const receipt = (await publish(d.id, withoutMinutes))!;

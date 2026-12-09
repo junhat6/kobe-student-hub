@@ -72,7 +72,7 @@ export function ProjectText({
       )}
       {surface === 'ordinary' ? (
         <div className="project-description">
-          <MarkdownRenderer body={value.description} privateMedia={privateMedia} />
+          <MarkdownRenderer body={value.description} privateMedia={privateMedia} figures={false} />
         </div>
       ) : (
         <p className="project-description">{value.description}</p>

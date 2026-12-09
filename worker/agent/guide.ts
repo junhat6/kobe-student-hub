@@ -13,7 +13,7 @@ export const MARKDOWN_NOTATION = [
   '- コードブロックのファイル名は「```js:src/app.js」のように、言語の後ろに「:」で書く。',
   '- URL だけを 1 行に書くと、リンクカード（タイトル・説明・画像・ドメイン）になる。文中の URL・[文字](URL) は普通のリンクのまま。',
   '- GitHub のリポジトリの URL は GitHub のカード、YouTube の URL はクリックしてから読み込む動画になる。',
-  '- HTML は書けない（表示されない）。',
+  '- HTML は書けない（表示されない）。ただし図は、AI や作図ツールが出した「<svg>…</svg>」を行頭からそのまま本文に貼ると、プレビューと公開記事で図になる（コードブロックの中は文字のまま。script・外部の画像やリンク・イベント属性は消える。1 つの図は 64KB まで、1 記事 20 個まで）。',
 ];
 
 /** Plain instructions only. The server never generates text; the student's own agent writes. */

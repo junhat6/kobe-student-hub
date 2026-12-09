@@ -346,6 +346,7 @@ export function ModerationCases({
                 <CaseBodyBoundary key={detail.contentId}>
                   <MarkdownRenderer
                     body={detail.body}
+                    figures={!project}
                     privateMedia={
                       decisions ? { fetcher: mediaFetcher, scopeKey: detail.contentId } : undefined
                     }
