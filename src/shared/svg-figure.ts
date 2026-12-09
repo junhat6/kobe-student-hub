@@ -28,7 +28,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const START = /^ {0,3}(?:<svg(?=[\s>/]|$)|<\?xml[\s?]|<!doctype\s+svg[\s>])/i;
 // 先読みは短く、1 つの部分の長さにも上限を置く（行ごとに走るので、長い先読みは本文の長さの 2 乗になる）。
 const PROLOGUE =
-  /^\s{0,64}(?:<\?xml[^<>\n]{0,256}\?>\s{0,64})?(?:<!doctype\s+svg[^<>[\n]{0,256}>\s{0,64})?<svg(?=[\s>/])/i;
+  /^\s{0,64}(?:<\?xml[^<>\n]{0,256}\?>\s{0,64})?(?:<!doctype\s+svg[^<>[\n]{0,256}(?:\[[^\]]{0,768}\]\s{0,16})?>\s{0,64})?<svg(?=[\s>/])/i;
 const CLOSE = /<\/svg\s*>/gi;
 
 export type SvgSplit = { markdown: string; blocks: string[] };
@@ -101,6 +101,37 @@ export function withoutSvgBlocks(body: string, replacement = ''): string {
   const { markdown, blocks } = splitSvgBlocks(body, () => token);
   return blocks.length ? markdown.split(token).join(replacement) : body;
 }
+
+/**
+ * キーワード検索・意味検索に入れる本文：SVG の塊を、図の中の文字（text・tspan・title・desc）だけに置き換える。
+ * タグ・属性の文字は入れない。図として出せない塊（大きすぎる・読めない）は空にする。
+ */
+export function withSvgText(body: string): string {
+  const token = '\u{F8FF}svg\u{F8FF}';
+  const { markdown, blocks } = splitSvgBlocks(body, () => token);
+  if (!blocks.length) return body;
+  const texts = blocks.map((block) => {
+    const figure = parseSvgFigure(block);
+    return figure.ok ? searchText(figure.children).replace(/\s+/g, ' ').trim() : '';
+  });
+  const parts = markdown.split(token);
+  return parts.map((part, i) => (i ? texts[i - 1] + part : part)).join('');
+}
+
+/**
+ * 図の中の文字。要素の境目には空白を入れ、別のラベルどうしがつながらないようにする。
+ * tspan は同じ文の一部（「見出しと<tspan>例</tspan>を足す」）なので、空白を入れない。
+ */
+const searchText = (children: SvgChild[]): string =>
+  children
+    .map((c) =>
+      typeof c === 'string'
+        ? c
+        : c.tag === 'tspan'
+          ? searchText(c.children)
+          : ' ' + searchText(c.children) + ' ',
+    )
+    .join('');
 
 /** 読む時間（分）：図を除いた本文を 1 分 600 文字で数え、1〜240 に収める（#307 と同じ割合）。 */
 export function readingMinutes(body: string): number {

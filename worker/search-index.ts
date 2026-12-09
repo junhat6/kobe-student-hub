@@ -16,7 +16,7 @@ import {
   type SearchBindings,
   type SearchKind,
 } from './search';
-import { withoutSvgBlocks } from '../src/shared/svg-figure';
+import { withSvgText } from '../src/shared/svg-figure';
 
 const EMBED_BATCH = 16;
 const REMOVE_BATCH = 100;
@@ -45,8 +45,8 @@ function embeddingText(row: TextRow): string {
   } catch {
     tags = '';
   }
-  // 本文に貼った SVG の図はタグの文字なので、埋め込む文から除く（DECISIONS 2026-12-09）。
-  const body = typeof row.body === 'string' ? withoutSvgBlocks(row.body, '（図）') : row.body;
+  // 本文に貼った SVG の図は、タグ・属性を除き、図の中の文字だけを埋め込む（DECISIONS 2026-12-09）。
+  const body = typeof row.body === 'string' ? withSvgText(row.body) : row.body;
   return [row.title, row.summary, tags, body]
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
     .join('\n')
@@ -95,6 +95,11 @@ export async function syncSearchVectors(
   bindings: SearchBindings,
 ): Promise<SearchSyncResult> {
   const total: SearchSyncResult = { embedded: 0, removed: 0, pending: false };
+  try {
+    total.pending = await cleanSearchText(db);
+  } catch {
+    // migration 0065 の前の DB など。キーワード索引は trigger が入れた本文のまま使える。
+  }
   for (const table of TABLES) {
     const one = await syncTable(db, bindings, table);
     total.embedded += one.embedded;
@@ -104,6 +109,63 @@ export async function syncSearchVectors(
   return total;
 }
 const TABLES = ['search_documents', 'search_qa_documents'] as const;
+
+/** 1 回に入れ直す記事の数（本文を読んで図を解くので、Worker の CPU に収まる数）。 */
+export const TEXT_BATCH = 20;
+
+/**
+ * キーワード索引（search_text）の記事の行から、本文に貼った SVG のタグ・属性を除く（migration 0065）。
+ * trigger は本文をそのまま入れるので、revision が text_revision と違う記事の行を見て：
+ * - 本文に「<svg」が無い行は、印だけ付ける（1 つの文）
+ * - ある行は、図を「text・title・desc の文字」に置き換えた本文で入れ直す
+ * 入れ直しは「読んだときの revision のまま、公開中」のときだけ同じ batch（1 つのトランザクション）で行う。
+ * その間に改稿・非公開になったら何もしない（trigger が入れた新しい行を古い本文で上書きしない）。次の回が見直す。
+ * 戻り値は、まだ残りがあるか。
+ */
+export async function cleanSearchText(db: D1Database): Promise<boolean> {
+  await db
+    .prepare(
+      `UPDATE search_documents SET text_revision=revision WHERE kind='article' AND listed=1 AND (text_revision IS NULL OR text_revision<>revision) AND NOT EXISTS(SELECT 1 FROM content c WHERE c.id=search_documents.item_id AND instr(lower(c.body),'<svg')>0)`,
+    )
+    .run();
+  const rows = await db
+    .prepare(
+      `SELECT d.doc,d.revision,c.title,c.summary,c.tags_json,c.body FROM search_documents d JOIN content c ON c.id=d.item_id AND c.kind='article' AND c.is_sample=0 AND c.status='published' WHERE d.kind='article' AND d.listed=1 AND (d.text_revision IS NULL OR d.text_revision<>d.revision) ORDER BY d.doc LIMIT ${TEXT_BATCH + 1}`,
+    )
+    .all<{
+      doc: number;
+      revision: number;
+      title: string;
+      summary: string;
+      tags_json: string;
+      body: string;
+    }>();
+  const batch = rows.results.slice(0, TEXT_BATCH);
+  if (!batch.length) return false;
+  const current = `EXISTS(SELECT 1 FROM search_documents WHERE doc=? AND revision=? AND listed=1 AND kind='article')`;
+  await db.batch(
+    batch.flatMap((row) => [
+      db
+        .prepare(`DELETE FROM search_text WHERE rowid=? AND ${current}`)
+        .bind(row.doc, row.doc, row.revision),
+      db
+        .prepare(`INSERT INTO search_text(rowid,title,body) SELECT ?,?,? WHERE ${current}`)
+        .bind(
+          row.doc,
+          row.title,
+          row.summary + '\n' + row.tags_json + '\n' + withSvgText(row.body),
+          row.doc,
+          row.revision,
+        ),
+      db
+        .prepare(
+          `UPDATE search_documents SET text_revision=revision WHERE doc=? AND revision=? AND listed=1`,
+        )
+        .bind(row.doc, row.revision),
+    ]),
+  );
+  return rows.results.length > TEXT_BATCH;
+}
 
 async function syncTable(
   db: D1Database,
