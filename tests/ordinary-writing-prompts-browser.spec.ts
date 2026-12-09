@@ -1,6 +1,6 @@
 import { fulfillGoogleFormPost } from './helpers/google-form-post';
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
-import { expectBody } from './helpers/body-editor';
+import { bodyValue, expectBody } from './helpers/body-editor';
 import { weeklyTopic } from '../src/shared/writing-prompts';
 
 // DECISIONS 2026-12-01: 今週のお題 on the top page and 書き出しのひな形 over an empty body, walked
@@ -56,7 +56,8 @@ test('the top page topic starts a draft with its headings and offers its tag at 
   await page.goto('/');
   await band.getByRole('link', { name: 'このお題で書く' }).click();
   await expect(page).toHaveURL(ORIGIN + '/drafts');
-  await expect(body(page)).toContainText(`## ${topic.headings[0]}`);
+  // The body shows the heading without its 「## 」 (DECISIONS 2026-12-09 書き心地); the text keeps it.
+  await expect.poll(() => bodyValue(body(page))).toContain(`## ${topic.headings[0]}`);
   // The body has text now, so the chips have left.
   await expect(page.getByRole('group', { name: 'テンプレートから書き始める' })).toHaveCount(0);
   await page.getByLabel('タイトル', { exact: true }).fill('架空のお題ノート');
