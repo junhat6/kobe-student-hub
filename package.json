@@ -50,7 +50,8 @@
     "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
     "rehype-highlight": "^7.0.2",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "style-mod": "4.1.5"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

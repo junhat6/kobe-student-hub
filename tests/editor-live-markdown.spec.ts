@@ -229,3 +229,44 @@ test('the 「＋」 button opens the same list at the cursor for touch and mouse
   await page.keyboard.type('次の行');
   await expectBody(body(page), '文の途中\n- 次の行');
 });
+
+test('under the production CSP (style-src self), CodeMirror keeps its base styles and table cells keep their padding', async ({
+  page,
+}) => {
+  // 本番は style-src 'self' で <style> と style 属性を止める（worker/index.ts）。編集器の e2e の画面には CSP が無いので、
+  // 文書の応答に同じ見出しを足して確かめる（src/editor/live/csp-styles.ts）。
+  const blocked: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /Content Security Policy/.test(m.text())) blocked.push(m.text());
+  });
+  await page.route(
+    (url) => !/\.[a-z0-9]+$/i.test(url.pathname) && !url.pathname.startsWith('/api/'),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), 'content-security-policy': "style-src 'self'" },
+      });
+    },
+  );
+  await fresh(page);
+  expect(await page.locator('.cm-content').evaluate((el) => getComputedStyle(el).whiteSpace)).toBe(
+    'break-spaces',
+  );
+  expect(await page.locator('.cm-editor').evaluate((el) => getComputedStyle(el).display)).toBe(
+    'flex',
+  );
+  await page.keyboard.type('/hyou');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('XY');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('道具');
+  await expectBody(body(page), '| XY | 道具 |\n| --- | --- |\n|  |  |\n|  |  |\n');
+  const widths = await page
+    .locator('.cm-line.cm-live-table-head .cm-live-cell')
+    .evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width));
+  expect(widths.every((w) => w >= 40)).toBe(true);
+  // style 属性は使っていない（CSP が止める）。<style> は止まるが、規則は adopt した stylesheet で効いている。
+  expect(await page.locator('.cm-live-cell[style]').count()).toBe(0);
+  expect(blocked.filter((t) => !/inline style/i.test(t) || /attribute/i.test(t))).toEqual([]);
+});
