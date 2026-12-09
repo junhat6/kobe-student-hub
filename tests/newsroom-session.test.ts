@@ -169,6 +169,77 @@ describe('the newsroom browser session', () => {
     await sessionCall('DELETE');
   });
 
+  it('cannot change or delete a draft the AI writer already published, nor lower its 「AI が生成」 mark', async () => {
+    const api = async (path: string, method: string, body?: unknown) => {
+      const r = await call<Http>({
+        action: 'newsroom',
+        url: ORIGIN + '/api/newsroom/articles' + path,
+        method,
+        headers: {
+          Authorization: 'Bearer ' + KEY,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        keyHash: KEY_HASH,
+      });
+      return { status: r!.status, json: r!.body ? JSON.parse(r!.body) : null };
+    };
+    const draft = await api('', 'POST', {
+      title: '公開する AI 記者の記事',
+      body: '公開の本文です。',
+    });
+    expect(draft.status).toBe(201);
+    const published = await api('/' + draft.json.id + '/publish', 'POST', {
+      expectedVersion: 1,
+      summary: '概要',
+      tags: ['ハブ'],
+    });
+    expect(published.status).toBe(201);
+    const s = await login();
+    const disclosure = await browser(
+      s.cookies,
+      '/api/private/ai-disclosures/articles/' + draft.json.id,
+      {
+        method: 'PUT',
+        csrf: s.csrf,
+        body: { level: 'none' },
+      },
+    );
+    expect(disclosure.status).not.toBe(200);
+    const removed = await browser(s.cookies, '/api/private/drafts/' + draft.json.id, {
+      method: 'DELETE',
+      csrf: s.csrf,
+      body: { expectedVersion: 1 },
+    });
+    expect(removed.status).not.toBe(200);
+    const changed = await browser(s.cookies, '/api/private/drafts/' + draft.json.id, {
+      method: 'PUT',
+      csrf: s.csrf,
+      body: { title: '書き換え', body: '書き換え', expectedVersion: 1 },
+    });
+    expect(changed.status).not.toBe(200);
+    const row = await (
+      await db()
+    )
+      .prepare(
+        'SELECT d.version,r.content_id,a.level FROM private_article_drafts d JOIN article_publications r ON r.draft_id=d.id LEFT JOIN article_ai_disclosures a ON a.draft_id=d.id WHERE d.id=?',
+      )
+      .bind(draft.json.id)
+      .first();
+    expect(row).toMatchObject({ version: 1, level: 'generated' });
+    // 鍵の口の revise は今までどおり通る（下書きの版がずれていない）。
+    expect(
+      (
+        await api('/' + draft.json.id + '/revise', 'POST', {
+          title: '公開する AI 記者の記事',
+          body: '直した公開の本文です。',
+          expectedVersion: 1,
+        })
+      ).status,
+    ).toBe(200);
+    await sessionCall('DELETE');
+  });
+
   it('is signed out everywhere outside article drafts', async () => {
     const s = await login();
     for (const [path, method, body] of [
@@ -181,6 +252,11 @@ describe('the newsroom browser session', () => {
       ['/api/private/project-drafts', 'POST', { title: 't', body: 'b' }],
       ['/api/private/reading-history', 'GET'],
       ['/api/private/agent-connections', 'GET'],
+      [
+        '/api/private/media/articles/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002',
+        'PUT',
+      ],
+      ['/api/private/card-images/articles/00000000-0000-4000-8000-000000000001', 'PUT', {}],
     ] as const) {
       const r = await browser(s.cookies, path, { method, csrf: s.csrf, body });
       expect([401, 403, 404, 405], `${method} ${path} → ${r.status}`).toContain(r.status);
@@ -237,11 +313,20 @@ describe('newsroomBrowserPath', () => {
       '/api/private/ai-assist/x',
       '/api/private/media/articles/x/y',
       '/api/private/media/00000000-0000-4000-8000-000000000001',
+      '/api/private/ai-disclosures/articles/x',
       '/api/link-preview',
     ])
       expect(newsroomBrowserPath(p), p).toBe(true);
     expect(newsroomBrowserPath('/api/private/profile', 'GET')).toBe(true);
     expect(newsroomBrowserPath('/api/private/profile', 'PUT')).toBe(false);
+    for (const p of [
+      '/api/private/media/articles/x/y',
+      '/api/private/media/00000000-0000-4000-8000-000000000001',
+      '/api/private/ai-disclosures/articles/x',
+      '/api/private/card-images/articles/x',
+    ])
+      for (const m of ['PUT', 'POST', 'DELETE', 'PATCH'])
+        expect(newsroomBrowserPath(p, m), m + ' ' + p).toBe(false);
     for (const p of [
       '/api/private/draftsx',
       '/api/private/drafts-other',

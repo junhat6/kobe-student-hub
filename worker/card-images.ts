@@ -1,8 +1,8 @@
 import { SessionStore } from './auth/sessions';
 import { liveSessionSql as live, liveSessionBindings as binds } from './auth/session-guard';
 import {
-  liveAuthorSessionSql as writer,
-  liveAuthorSessionBindings as writerBinds,
+  liveStudentSessionSql as writer,
+  liveStudentSessionBindings as writerBinds,
 } from './auth/student-participation';
 import { canonicalOrigin, readBoundedJson } from './http-boundary';
 import { publicMediaGrantSql } from './media';

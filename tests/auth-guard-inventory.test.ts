@@ -18,14 +18,7 @@ import {
 
 // 記事の下書きを書く文（DECISIONS 2026-12-09）：student の代わりに author（在籍中の学生か、Hub の AI 記者の1アカウント）。
 // ここに無い repository の student の文は、今までどおり AI 記者を通さない。
-const AUTHOR_FILES = new Set([
-  'drafts',
-  'writing-chat',
-  'ai-assist',
-  'ai-disclosures',
-  'media',
-  'card-images',
-]);
+const AUTHOR_FILES = new Set(['drafts', 'writing-chat', 'ai-assist']);
 
 // Independent action matrix: a stronger student guard would incorrectly block cleanup,
 // and a base-only guard would incorrectly permit new participation. Order is deliberate.
