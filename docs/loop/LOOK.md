@@ -35,6 +35,10 @@ npm run look:review -- .look/<時刻> --focus "公開ボタンを押した後"
 - `look:review` は1回 30〜100 秒（`gemini-4-neon-low`、`LOOK_REVIEW_MODEL` で変更）。40ファイルまで、90MB を超える動画は ffmpeg で 720px に縮めてから渡す（`agy` の読み込みは1ファイル 100MB まで）。
 - 結果は `.look/review-<時刻>/review.json` と `review.md`。送ったファイルの写しは消える。
 
+### 本番のログイン後の画面（AI 記者で入る）
+
+学校 Google のログインを人に頼まない。`npm run newsroom -- login`（mini のキーチェーンの AI 記者の鍵）で、AI 記者としてログインした Chromium が開き、`CDP: http://127.0.0.1:9333` を出して待つ。別の Playwright から `chromium.connectOverCDP(...)` の `contexts()[0]` で操作する。届くのは記事の下書きの口だけで、1時間で切れる。試しは下書きのまま行い、終わったら下書きを消して `npm run newsroom -- logout`（[DECISIONS](../DECISIONS.md) 2026-12-09）。
+
 ### 所見を確かめる（必須）
 
 2026-11-23 の試しでは、7件中5件が本物（`src/community/Search.tsx` の「記事：取得失敗」と説明文など）、2件が誤り（ソースに無い誤字、ローカル環境に設定が無いための 503 を S1 とした）だった。

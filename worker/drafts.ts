@@ -1,6 +1,6 @@
 import {
-  liveStudentRestrictedSessionSql as writerLive,
-  liveStudentSessionBindings as writerBindings,
+  liveAuthorRestrictedSessionSql as writerLive,
+  liveAuthorSessionBindings as writerBindings,
 } from './auth/student-participation';
 import type { SessionRestrictionReader } from './auth/session-guard';
 import {

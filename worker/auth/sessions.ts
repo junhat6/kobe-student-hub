@@ -25,23 +25,26 @@ import {
   sessionRestrictionBindings,
 } from './session-guard';
 export { SESSION_ABSOLUTE_MS, SESSION_CLOCK_SKEW_MS, SESSION_IDLE_MS } from './session-guard';
+import { NEWSROOM_ACCOUNT_ID, newsroomBrowserPath } from './newsroom-scope';
 const NAME = '__Host-kobe-session';
 const validToken = (v: string) => /^[A-Za-z0-9_-]{43}$/.test(v);
-const cookie = (value: string, age: number) =>
-  `${NAME}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`;
+const cookie = (value: string, age: number | null) =>
+  `${NAME}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax` +
+  (age === null ? '' : `; Max-Age=${age}`);
 async function hash(value: string) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
 }
 const tokenHash = async (token: string) =>
   Array.from(await hash('session-v1:' + token), (x) => x.toString(16).padStart(2, '0')).join('');
 const csrf = async (token: string) => base64url.encode(await hash('csrf-v1:' + token));
-/** Server-private issuance material. Return only the cookie and explicit CSRF DTO to a browser. */
-export async function newSessionMaterial() {
+/** Server-private issuance material. Return only the cookie and explicit CSRF DTO to a browser.
+ * ageSeconds null makes a browser-session cookie (kept in memory, gone when the browser closes). */
+export async function newSessionMaterial(ageSeconds: number | null = SESSION_ABSOLUTE_MS / 1000) {
   const raw = base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
   return {
     tokenHash: await tokenHash(raw),
     csrfToken: await csrf(raw),
-    setCookie: cookie(raw, SESSION_ABSOLUTE_MS / 1000),
+    setCookie: cookie(raw, ageSeconds),
   };
 }
 function rawCookie(request: Request) {
@@ -212,6 +215,13 @@ export class SessionStore {
         return ahead ? { kind: 'unavailable' } : { kind: 'signed-out' };
       }
     }
+    // Hub の AI 記者のブラウザのセッション（newsroom-session.ts）は記事の下書きの口でだけ有効。
+    // ほかの口（公開・コメント・在籍の登録・接続の許可など）には未ログインとして見せる。
+    if (
+      row.account_id === NEWSROOM_ACCOUNT_ID &&
+      !newsroomBrowserPath(new URL(request.url).pathname, request.method)
+    )
+      return { kind: 'signed-out' };
     return row
       ? {
           kind: 'authenticated',

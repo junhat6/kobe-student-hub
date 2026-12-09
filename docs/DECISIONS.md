@@ -2,6 +2,18 @@
 
 Recorded 2026-11-03. These records supplement the PRD. From 2026-11-21 agents may also change PRD policy here; a dated entry below takes precedence over the PRD original (which stays unedited).
 
+## 2026-12-09 — AI 記者で本番の書く画面を確かめる（ブラウザのセッション、オーナー依頼）
+
+- 用事：mini の AI が、人に学校 Google のログインを頼まずに、本番の書く画面（AI と話して書く・本文の「/」）をログイン後の状態で確かめる。
+- 方式：AI 記者の鍵（キーチェーン `kobe-student-hub-newsroom`）で `POST /api/newsroom/session` を1回呼ぶと、AI 記者（`hub-ai-newsroom`）のブラウザのセッションが1つできる。道具は `npm run newsroom -- login [--headed] [--port 9333] [--open /drafts]`。Playwright の Chromium を開き、`chromium.connectOverCDP('http://127.0.0.1:9333')` の `contexts()[0]` で同じ画面をほかの道具からも操作できる。`npm run newsroom -- logout` で全部失効させる。
+- 守り（認証に触るので R2・独立検証）：
+  1. 入れるのは AI 記者の1アカウントだけ。どの文も account id を定数で縛り、要求から相手を受け取らない。学校 Google のログイン（oauth_attempts・在籍の登録）には触らない。AI 記者のアカウントが active でなければ作らない。
+  2. セッションは1時間（サーバーの期限）、同時に3つまで。Cookie は Max-Age を付けない（ブラウザを閉じれば消え、プロフィールのファイルに残らない）。鍵は Node 側の要求にだけ載せてページに渡さず、Cookie は Set-Cookie だけで渡し、本文・URL・ログ・画面に出さない。道具は終わるとき（Ctrl-C・1時間・ブラウザを閉じた）に失効させる。
+  3. このセッションで届くのは記事の下書きの口だけ（下書き・書く会話・AI の手伝い・記事の画像・カード画像・AI 生成の印・リンクカード、自分の公開名を読むこと）。公開・コメント・いいね・作品・Q&A・プロフィールの変更・在籍の登録・AI エージェントの接続には、SessionStore が未ログインとして答える（`worker/auth/newsroom-scope.ts`）。公開は今までどおり `/api/newsroom` の公開の口だけ（「AI が生成」の印と1日3本の上限が掛かる）。
+  4. 書く文の資格は `liveAuthorSessionSql`＝在籍中の学生の条件に「AI 記者の1アカウント」を足しただけ（AI 記者は在籍期間を持たない）。使うのは記事の下書きの6つの repository だけで、ほかの文は今までどおり学生だけ（`tests/auth-guard-inventory.test.ts` が見張る）。
+- 理由：ログイン後の流れを本番で確かめられないまま出す状態をなくす。恒久条件の「例外は運営の AI 記者だけ（運営の端末の鍵・AI 名義の1アカウント・記事だけ）」の範囲に収める。採らない影響：本番のログイン後の確かめが、毎回人のログインを待つ。
+- 本番で確かめるときは下書きのまま行い、終わったら下書きを消す（試しの記事を公開しない）。AI の1日の上限（サイト全体）を使い切らないよう、会話は1〜2往復にとどめる。
+
 ## 2026-12-09 — 本文の書き心地：日本語入力のままの「／」、打ちながら変わる見た目、表の Tab（オーナー依頼）
 
 - 用事：書き手がマウスに触らず、見出し・箇条書き・番号つき・引用・コード・表・区切り線・画像・SVG の図を入れられる。「AI と話して書く」の右の記事と、既存の書く画面は同じ本文欄（BodyEditor）。

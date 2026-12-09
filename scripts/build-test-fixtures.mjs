@@ -40,6 +40,7 @@ await build({
     'taste-sharing-test': 'tests/fixtures/taste-sharing-worker.ts',
     'search-test': 'tests/fixtures/search-worker.ts',
     'ai-assist-test': 'tests/fixtures/ai-assist-worker.ts',
+    'newsroom-session-test': 'tests/fixtures/newsroom-session-worker.ts',
   },
   loader: { '.sql': 'text', '.wasm': 'copy' },
   outdir: '.worker',
