@@ -170,17 +170,22 @@ describe('unconnected private draft HTTP boundary', () => {
   it('returns identical unavailable responses for another owner, unknown and stale versions', async () => {
     const d = await create();
     const path = '/api/private/drafts/' + d.id;
+    // 応答の本文はその場で読む（読まない本文を次の dispatch まで持つと、CI で「Body has already been read」が出た）。
+    const read = async (r: Awaited<ReturnType<typeof req>>) => ({
+      status: r.status,
+      json: await r.json(),
+    });
     const responses = [
-      await req(path, 'GET', undefined, {}, b),
-      await req('/api/private/drafts/' + crypto.randomUUID()),
-      await req(path, 'PATCH', { title: '', body: '', expectedVersion: 99 }),
-      await req(path, 'DELETE', { expectedVersion: 99 }),
-      await req(path, 'PATCH', { title: '', body: '', expectedVersion: 1 }, {}, b),
-      await req(path, 'DELETE', { expectedVersion: 1 }, {}, b),
+      await read(await req(path, 'GET', undefined, {}, b)),
+      await read(await req('/api/private/drafts/' + crypto.randomUUID())),
+      await read(await req(path, 'PATCH', { title: '', body: '', expectedVersion: 99 })),
+      await read(await req(path, 'DELETE', { expectedVersion: 99 })),
+      await read(await req(path, 'PATCH', { title: '', body: '', expectedVersion: 1 }, {}, b)),
+      await read(await req(path, 'DELETE', { expectedVersion: 1 }, {}, b)),
     ];
     for (const r of responses) {
       expect(r.status).toBe(404);
-      expect(await r.json()).toEqual({ error: 'draft_unavailable' });
+      expect(r.json).toEqual({ error: 'draft_unavailable' });
     }
     expect(await (await req(undefined, 'GET', undefined, {}, b)).json()).toEqual([]);
   });
