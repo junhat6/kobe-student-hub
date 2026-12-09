@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-09",
   "purpose": "hub の操作ごとに、公式 MCP（/api/mcp）でできるか・足してよいか・人だけかを決めた対応表（MCP 対応表）。公式 MCP 以外の経路（ブラウザ操作・画面の手作業・直接の API・リモート D1）で hub を操作した出来事は、ここの操作 ID で記録され（scripts/loop/mcp-gap.mjs）、class に従って改善の待ち行列に乗る。仕組みは LOOPS.md §7「MCP 育成の流れ」。",
   "classes": {
     "mcp": "MCP にある（tool に名前。1つの操作を複数のツールで担うときは名前の配列）。別経路で行われたら『MCP にあるのに使われなかった』＝接続・説明・ツールの使い勝手の問題として loop:garden に積む",
     "gap": "MCP に足してよい（恒久条件と C21 の境界の考え方に沿う）。loop:finish・R2 の Issue になり、finish が実装する。足したら builder が class を mcp にして tool を書き、C21 acceptance 4 への追記を replan に頼む",
     "excluded": "C21・C23 の受け入れ条件が『MCP には置かない』と名指ししている。Issue は replan の判断待ち（ラベル mcp-gap のみ）。replan が DECISIONS に理由を書いて gap に移すまで実装しない",
     "operator": "運営者だけの操作。学生向けの MCP には置かない。運営用の接続を別に設けるかは replan が判断する（ラベル mcp-gap のみ）",
-    "human-only": "恒久条件・オーナー決定で人だけが行う（初めての公開、接続の許可、ログイン・在籍の申告）。Issue を作らず、数だけを log に残す"
+    "human-only": "恒久条件・オーナー決定で人だけが行う（作品・Q&A の初めての公開、接続の許可、ログイン・在籍の申告）。Issue を作らず、数だけを log に残す"
   },
   "rules": [
     "human-only は replan も変えない（恒久条件・オーナー決定。変えるのは人だけ）。tests/mcp-coverage.test.ts が human-only に tool が無いことを確かめる。",
@@ -165,8 +165,9 @@
     {
       "id": "article.first-publish",
       "label": "記事を初めて公開する",
-      "class": "human-only",
-      "basis": "AGENTS.md 恒久条件「記事の初めての公開は人だけが行う。配布する MCP に初めての公開の手段を置かない」",
+      "class": "mcp",
+      "tool": "publish_draft",
+      "basis": "DECISIONS 2026-12-09（オーナー決定）：本人が公開も許可した接続は、保存された下書きを公開できる（「AI が生成」の印つき・1日3本まで・秘密らしき形などは断る）。削除は置かない",
       "api": [
         "POST /api/private/publications"
       ]

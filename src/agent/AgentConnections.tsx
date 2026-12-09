@@ -78,6 +78,7 @@ export default function AgentConnections({
                 <small>
                   許可した日 {day(item.createdAt)} · 最後に使った日 {day(item.lastUsedAt)} · 期限{' '}
                   {day(item.expiresAt)}
+                  {item.canPublish === false && ' · 公開は不可（接続し直すと公開もできます）'}
                 </small>
               </div>
               <Button
@@ -93,7 +94,9 @@ export default function AgentConnections({
         </ul>
       )}
       <p className="agent-connections-note">
-        接続したエージェントができるのは、公開記事を読むこと、あなたの記事と作品の下書きを作る・直すこと、公開済みの記事を公開したまま直すことだけです。初めての公開・削除はできません。
+        接続したエージェントができるのは、公開記事を読むこと、あなたの記事と作品の下書きを作る・直すこと、あなたの記事を公開すること（「AI
+        が生成」の印つき・1日3本まで）、公開済みの記事を公開したまま直すことです。削除と、作品・Q&amp;A
+        の公開はできません。
       </p>
       {message &&
         (message.ok ? (

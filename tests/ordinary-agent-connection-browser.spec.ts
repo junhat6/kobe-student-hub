@@ -101,8 +101,11 @@ test('a student allows their own agent, sees its draft marked, uses its suggesti
     'このアプリは Kobe Student Hub が作ったものではありません',
   );
   await expect(consent).toContainText(
-    '初めての公開・削除、公開済みの作品を直す、プロフィール・いいね・通報、ほかの人の下書き',
+    '削除、作品・Q&A の公開、公開済みの作品を直す、プロフィール・いいね・通報、ほかの人の下書き',
   );
+  // Owner decision 2026-12-09: the agent can publish, and the screen says so before the student allows it.
+  await expect(consent.getByText('あなたの名前で記事を公開する')).toBeVisible();
+  await expect(consent).toContainText('あなたが画面で読む前でも公開できます');
   await expect(consent).toContainText('まだ公開していない作品の下書きを作る・読む・直す');
   expect(await noHorizontalScroll(page)).toBe(true);
   await page.screenshot({ path: info.outputPath('connect-consent.png'), fullPage: true });

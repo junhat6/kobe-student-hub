@@ -45,7 +45,8 @@ function tags(value: unknown): string[] | null {
   }
   return result.sort();
 }
-function metadata(value: unknown) {
+/** The publish request's public fields, checked and normalized. Shared with AI publishing (#ai-publish). */
+export function metadata(value: unknown) {
   if (
     value === null ||
     typeof value !== 'object' ||
@@ -118,7 +119,7 @@ function metadata(value: unknown) {
  * {@link readingMinutes} from the draft row at the published version (pasted SVG figures are not
  * counted as text); this SQL on the same row is only the fallback. `d` is the private_article_drafts alias.
  */
-const minutesFromBody = `MIN(240,MAX(1,(length(d.body)+599)/600))`;
+export const minutesFromBody = `MIN(240,MAX(1,(length(d.body)+599)/600))`;
 
 type PublicRow = {
   id: string;

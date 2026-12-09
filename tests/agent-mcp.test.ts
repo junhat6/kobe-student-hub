@@ -166,7 +166,25 @@ beforeAll(async () => {
       .filter(Boolean);
     await db.batch(statements.map((sql) => db.prepare(sql)));
   }
-  for (const who of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'])
+  for (const who of [
+    'a',
+    'b',
+    'c',
+    'd',
+    'e',
+    'f',
+    'g',
+    'h',
+    'i',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    'o',
+    'p',
+    'q',
+  ])
     await db
       .prepare(
         "INSERT INTO private_accounts(id,google_subject,email,status,created_at_ms) VALUES(?,?,?,'active',?)",
@@ -194,7 +212,8 @@ beforeAll(async () => {
     )
     .run();
   // "i" and "j" are two students with public profiles for the project journal (#276).
-  for (const who of ['i', 'j', 'l']) {
+  // "n", "o" and "p" publish through publish_draft (owner decision 2026-12-09); "q" has no profile.
+  for (const who of ['i', 'j', 'l', 'n', 'o', 'p']) {
     await db
       .prepare(
         "INSERT INTO public_profiles(id,display_name,department,year_label,bio,initials,is_sample) VALUES(?,?,'分野','学年','自己紹介','J',0)",
@@ -209,7 +228,24 @@ beforeAll(async () => {
       .run();
   }
   users = {};
-  for (const who of ['a', 'b', 'c', 'd', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'])
+  for (const who of [
+    'a',
+    'b',
+    'c',
+    'd',
+    'f',
+    'g',
+    'h',
+    'i',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    'o',
+    'p',
+    'q',
+  ])
     users[who] = await call<Session>({ action: 'session', who });
   // "e" has a live session but no enrollment period (graduated / not yet declared).
   users.e = await call<Session>({ action: 'session', who: 'e', enrollment: false });
@@ -557,7 +593,7 @@ describe('authorization flow', () => {
 });
 
 describe('MCP tools as the connected student', () => {
-  it('negotiates versions and exposes no publish/delete tools', async () => {
+  it('negotiates versions and exposes no delete tools', async () => {
     const c = await connect('a');
     const init = await rpc(c.access_token, 'initialize', {
       protocolVersion: '2025-06-18',
@@ -584,6 +620,7 @@ describe('MCP tools as the connected student', () => {
       'list_my_projects',
       'list_recent_articles',
       'list_recent_projects',
+      'publish_draft',
       'replace_my_taste',
       'search_public',
       'update_draft',
@@ -663,6 +700,7 @@ describe('MCP tools as the connected student', () => {
     );
     expect(mine.connections[0]).toMatchObject({ clientName: 'Claude Code' });
     expect(Object.keys(mine.connections[0]).sort()).toEqual([
+      'canPublish',
       'clientName',
       'createdAt',
       'expiresAt',
@@ -808,7 +846,7 @@ describe('MCP tools as the connected student', () => {
   });
 });
 
-describe('the publish boundary: humans publish first, agents may edit what is already public', () => {
+describe('the publish boundary: agents publish only through publish_draft, and edit what is already public', () => {
   const publishAs = async (who: string, title: string, body: string) => {
     const draft = await call<{ id: string; version: number }>({
       action: 'create',
@@ -849,7 +887,7 @@ describe('the publish boundary: humans publish first, agents may edit what is al
       .prepare('SELECT count(*) AS n FROM article_publications')
       .first<{ n: number }>())!.n;
 
-  it('never publishes a draft for the first time through MCP', async () => {
+  it('never publishes a draft for the first time through update_published_article', async () => {
     const c = await connect('a');
     const made = await tool(c.access_token, 'create_draft', { title: '未公開', body: '本文' });
     const draft = made.structuredContent!.draft;
@@ -861,7 +899,7 @@ describe('the publish boundary: humans publish first, agents may edit what is al
       expected_version: draft.version,
     });
     expect(r.isError).toBe(true);
-    expect(r.content[0].text).toContain('初めての公開は本人だけ');
+    expect(r.content[0].text).toContain('publish_draft');
     expect(await publicationCount()).toBe(before);
     // The draft itself is untouched by the refused call.
     const read = await tool(c.access_token, 'get_my_draft', { id: draft.id });
@@ -870,11 +908,15 @@ describe('the publish boundary: humans publish first, agents may edit what is al
       version: draft.version,
       publishedArticleId: null,
     });
-    // No tool name or description offers a first publication or deletion.
+    // No tool offers deletion (it cannot be undone); publishing is only publish_draft.
     const tools = (await rpc(c.access_token, 'tools/list')).json.result.tools as {
       name: string;
     }[];
-    expect(tools.some((t) => /^(publish|delete)/.test(t.name))).toBe(false);
+    expect(tools.some((t) => /delete|remove|unpublish|stop/.test(t.name))).toBe(false);
+    expect(tools.filter((t) => /publish/.test(t.name)).map((t) => t.name)).toEqual([
+      'update_published_article',
+      'publish_draft',
+    ]);
   });
 
   it("edits the student's own published article in place and keeps it public", async () => {
@@ -1015,6 +1057,222 @@ describe('the publish boundary: humans publish first, agents may edit what is al
       body: '本文',
       version: p.version,
     });
+  });
+});
+
+describe('publish_draft (owner decision 2026-12-09): the agent publishes the saved draft, marked as AI', () => {
+  const db = () => mf.getD1Database('DB');
+  const publishArgs = (id: string, version: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    expected_version: version,
+    summary: 'AI が公開した記事の概要',
+    tags: ['学び', 'AI'],
+    ...extra,
+  });
+  const draftOf = async (token: string, title: string, body: string) =>
+    (await tool(token, 'create_draft', { title, body })).structuredContent!.draft as {
+      id: string;
+      version: number;
+    };
+
+  it('publishes the stored version as the student, with the 「AI が生成」 mark and a record', async () => {
+    const c = await connect('n');
+    const d = await draftOf(c.access_token, 'AI が公開する記事', '## はじめに\n保存した本文');
+    const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    expect(r.isError).toBeUndefined();
+    const articleId = r.structuredContent!.articleId as string;
+    expect(r.structuredContent!.articleUrl).toBe(ORIGIN + '/articles/' + articleId);
+    expect(r.content[0].text).toContain('AI が生成');
+    const article = await call<{ entry: Record<string, unknown>; author: { id: string } }>({
+      action: 'readPublished',
+      draft: articleId,
+    });
+    expect(article.entry).toMatchObject({
+      title: 'AI が公開する記事',
+      body: '## はじめに\n保存した本文',
+      summary: 'AI が公開した記事の概要',
+      tags: ['AI', '学び'],
+    });
+    expect(article.author.id).toBe('pub-n');
+    expect(await call({ action: 'aiPublic', input: [articleId] })).toEqual({
+      [articleId]: 'generated',
+    });
+    const record = await (
+      await db()
+    )
+      .prepare('SELECT account_id,via,grant_id FROM ai_article_publications WHERE content_id=?')
+      .bind(articleId)
+      .first();
+    expect(record).toMatchObject({ account_id: 'account-n', via: 'mcp' });
+    // The draft now shows as published, and a second call is refused instead of a second article.
+    const listed = await tool(c.access_token, 'list_my_drafts');
+    expect(
+      listed.structuredContent!.drafts.find((x: { id: string }) => x.id === d.id),
+    ).toMatchObject({ publishedArticleId: articleId });
+    const again = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    expect(again.isError).toBe(true);
+    expect(again.content[0].text).toContain('もう公開されています');
+  });
+
+  it('marks a draft the student wrote by hand as 「AI が生成」 too, when the agent publishes it', async () => {
+    const draft = await call<{ id: string; version: number }>({
+      action: 'create',
+      url: ORIGIN + '/private/drafts',
+      method: 'POST',
+      headers: browser(users.n, true),
+      input: { title: '本人が書いた下書き', body: '本人の本文' },
+    });
+    const c = await connect('n');
+    const r = await tool(c.access_token, 'publish_draft', publishArgs(draft.id, draft.version));
+    expect(r.isError).toBeUndefined();
+    expect(
+      await call({ action: 'aiPublic', input: [r.structuredContent!.articleId] }),
+    ).toMatchObject({ [r.structuredContent!.articleId]: 'generated' });
+  });
+
+  it('refuses a connection allowed before the consent screen said it can publish', async () => {
+    const c = await connect('n');
+    const d = await draftOf(c.access_token, '古い接続', '本文');
+    // As migration 0063 leaves a grant made before it: can_publish=0.
+    await (
+      await db()
+    )
+      .prepare(
+        'UPDATE agent_grants SET can_publish=0 WHERE id=(SELECT grant_id FROM agent_tokens WHERE token_hash=?)',
+      )
+      .bind(
+        createHash('sha256')
+          .update('agent-v1:' + c.access_token)
+          .digest('hex'),
+      )
+      .run();
+    const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('公開を許可していません');
+    expect(
+      (await (
+        await db()
+      )
+        .prepare('SELECT count(*) n FROM article_publications WHERE draft_id=?')
+        .bind(d.id)
+        .first<{ n: number }>())!.n,
+    ).toBe(0);
+    // The list shows which connection cannot publish.
+    const listed = await http('/api/private/agent-connections', { headers: browser(users.n) });
+    const flags = JSON.parse(listed!.body).connections.map(
+      (x: { canPublish: boolean }) => x.canPublish,
+    );
+    expect(flags).toContain(false);
+    expect(flags).toContain(true);
+  });
+
+  it('refuses secret-looking text, AI memos and photo markers without echoing the value', async () => {
+    const c = await connect('o');
+    const secret = 'ghp_' + 'C'.repeat(36);
+    for (const body of [
+      'トークン ' + secret,
+      '（AIメモ：定時実行で選んだ話題）\n\n本文',
+      '本文\n\n（写真：完成した画面）',
+    ]) {
+      const d = await draftOf(c.access_token, '検査で止まる記事', body);
+      const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+      expect(r.isError).toBe(true);
+      expect(r.content[0].text).toContain('公開していません');
+      expect(JSON.stringify(r)).not.toContain(secret);
+      expect(
+        (await (
+          await db()
+        )
+          .prepare('SELECT count(*) n FROM article_publications WHERE draft_id=?')
+          .bind(d.id)
+          .first<{ n: number }>())!.n,
+      ).toBe(0);
+    }
+  });
+
+  it("refuses a stale version, another student's draft, no profile and outside enrollment", async () => {
+    const c = await connect('o');
+    const d = await draftOf(c.access_token, '版が古い', '本文');
+    const moved = await tool(c.access_token, 'update_draft', {
+      id: d.id,
+      title: '版が古い',
+      body: '本文2',
+      expected_version: d.version,
+    });
+    expect(moved.isError).toBeUndefined();
+    const stale = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    expect(stale.content[0].text).toContain('先に更新');
+    const other = await connect('n');
+    const foreign = await tool(
+      other.access_token,
+      'publish_draft',
+      publishArgs(d.id, d.version + 1),
+    );
+    expect(foreign.content[0].text).toContain('見つかりません');
+    // "q" has no public profile yet.
+    const a = await connect('q');
+    const ad = await draftOf(a.access_token, 'プロフィールなし', '本文');
+    const noProfile = await tool(a.access_token, 'publish_draft', publishArgs(ad.id, ad.version));
+    expect(noProfile.content[0].text).toContain('プロフィール');
+    // Typed input only.
+    const bad = await rpc(c.access_token, 'tools/call', {
+      name: 'publish_draft',
+      arguments: { id: d.id, expected_version: d.version + 1, summary: '', tags: [] },
+    });
+    expect(bad.status).toBe(400);
+    const extra = await rpc(c.access_token, 'tools/call', {
+      name: 'publish_draft',
+      arguments: { ...publishArgs(d.id, d.version + 1), body: '差し替え' },
+    });
+    expect(extra.status).toBe(400);
+  });
+
+  it('publishes at most 3 articles a day per account', async () => {
+    const c = await connect('p');
+    const published: string[] = [];
+    for (let n = 0; n < 4; n++) {
+      const d = await draftOf(c.access_token, '上限の記事' + n, '本文' + n);
+      const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+      if (n < 3) {
+        expect(r.isError).toBeUndefined();
+        published.push(r.structuredContent!.articleId);
+      } else {
+        expect(r.isError).toBe(true);
+        expect(r.content[0].text).toContain('1日3本');
+      }
+    }
+    expect(published).toHaveLength(3);
+  });
+
+  it('keeps reports and stops working on an AI-published article', async () => {
+    const c = await connect('n');
+    const d = await draftOf(c.access_token, '通報される AI の記事', '本文');
+    const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    const articleId = r.structuredContent!.articleId as string;
+    await (
+      await db()
+    )
+      .prepare(
+        'INSERT INTO article_reports(id,content_id,reporter_account_id,reason,created_at_ms) VALUES(?,?,?,?,?)',
+      )
+      .bind(crypto.randomUUID(), articleId, 'account-a', 'spam', NOW)
+      .run();
+    const fix = await tool(c.access_token, 'update_published_article', {
+      id: d.id,
+      title: '通報中に直す',
+      body: '本文2',
+      expected_version: d.version,
+    });
+    expect(fix.content[0].text).toContain('通報の確認中');
+    await (
+      await db()
+    )
+      .prepare(
+        'INSERT INTO article_publication_stops(content_id,owner_account_id,source_version,stopped_at_ms) VALUES(?,?,?,?)',
+      )
+      .bind(articleId, 'account-n', d.version, NOW)
+      .run();
+    expect(await call({ action: 'readPublished', draft: articleId })).toBeNull();
   });
 });
 
@@ -2399,7 +2657,8 @@ describe('Q&A drafts through MCP', () => {
     const tools = (await rpc(c.access_token, 'tools/list')).json.result.tools.map(
       (t: { name: string }) => t.name,
     );
-    expect(tools.filter((n: string) => /^publish|_publish$/.test(n))).toEqual([]);
+    // Q&A stays human-only to publish; publish_draft is for articles (owner decision 2026-12-09).
+    expect(tools.filter((n: string) => /publish/.test(n) && /question|answer/.test(n))).toEqual([]);
   });
   it('limits Q&A drafts to 10 a day and refuses outside the enrollment period', async () => {
     const c = await connect('m');

@@ -3,6 +3,8 @@ import { ArticlePublicationStore } from '../../worker/publication';
 import { PrivateDraftStore } from '../../worker/drafts';
 import { createAgentHandler } from '../../worker/agent/http';
 import { ProjectStore } from '../../worker/projects';
+import { AiDisclosureStore } from '../../worker/ai-disclosures';
+import { createNewsroomHandler } from '../../worker/newsroom';
 // Test-only fictional sessions. The agent handler is composed exactly as production does, enabled.
 export default {
   async fetch(request: Request, env: { DB: D1Database }) {
@@ -18,6 +20,8 @@ export default {
       draft?: unknown;
       enrollment?: boolean;
       taste?: boolean;
+      keyHash?: string;
+      origin?: string;
     };
     const origin = 'https://app.example.invalid';
     const clock = () => i.now;
@@ -50,6 +54,32 @@ export default {
         body: await response.text(),
       });
     }
+    // Hub の AI 記者（worker/newsroom.ts）, composed as production does with the given key hash.
+    if (i.action === 'newsroom') {
+      const response = await createNewsroomHandler(
+        env.DB,
+        i.origin ?? origin,
+        { NEWSROOM_KEY_SHA256: i.keyHash },
+        clock,
+      )(target);
+      if (!response) return Response.json(null);
+      return Response.json({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    }
+    // The public 「AI による生成」 level of published articles, as public pages read it.
+    if (i.action === 'aiPublic')
+      return Response.json(
+        Object.fromEntries(
+          await new AiDisclosureStore(env.DB, origin, clock).readPublic(i.input as string[], []),
+        ),
+      );
+    if (i.action === 'readPublished')
+      return Response.json(
+        await new ArticlePublicationStore(env.DB, origin, clock).readPublished(i.draft),
+      );
     if (i.action === 'disabled')
       return Response.json((await createAgentHandler(env.DB, origin, {}, clock)(target)) === null);
     if (i.action === 'create')

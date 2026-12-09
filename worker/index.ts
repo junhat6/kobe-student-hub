@@ -25,6 +25,7 @@ import type { SearchBindings } from './search';
 import type { AiAssistBindings } from './ai-assist';
 import { pruneAiAssistUsage } from './ai-assist-usage';
 import { cleanupAgentConnections, createAgentHandler } from './agent/http';
+import { createNewsroomHandler, type NewsroomBindings } from './newsroom';
 import {
   AGENT_MCP_RELEASE_ENABLED,
   TASTE_LEDGER_RELEASE_ENABLED,
@@ -117,7 +118,10 @@ app.use('*', async (c, next) => {
     c.req.method !== 'GET' &&
     c.req.method !== 'HEAD' &&
     c.res.status < 400 &&
-    (path.startsWith('/api/private/') || path === '/mcp')
+    (path.startsWith('/api/private/') ||
+      path.startsWith('/api/newsroom/') ||
+      path === '/api/mcp' ||
+      path === '/mcp')
   ) {
     const wait = waitUntilOf(c);
     wait?.(syncSearchVectors(c.env.DB, c.env as Env & SearchBindings).catch(() => {}));
@@ -134,6 +138,16 @@ app.use('*', async (c, next) => {
       tasteEnabled: TASTE_LEDGER_RELEASE_ENABLED,
       search: c.env as Env & SearchBindings,
     },
+  )(c.req.raw);
+  if (response) return response;
+  await next();
+});
+// Hub の AI 記者（worker/newsroom.ts）：運営の鍵だけで、AI 記者の1アカウントの記事を書く・公開する。
+app.use('/api/newsroom/*', async (c, next) => {
+  const response = await createNewsroomHandler(
+    c.env.DB,
+    (c.env as Env & OAuthBindings).AUTH_ORIGIN ?? '',
+    c.env as Env & NewsroomBindings,
   )(c.req.raw);
   if (response) return response;
   await next();

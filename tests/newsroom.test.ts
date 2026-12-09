@@ -1,0 +1,438 @@
+import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+
+// Hub の AI 記者（worker/newsroom.ts、オーナー決定 2026-12-09）。運営の鍵だけで、AI 記者の1アカウントの記事を書く・公開する。
+const ORIGIN = 'https://app.example.invalid';
+const NOW = 1_800_000_000_000;
+const KEY = 'ksh_nr_' + randomBytes(32).toString('base64url');
+const KEY_HASH = createHash('sha256').update(KEY).digest('hex');
+let mf: Miniflare;
+type Http = { status: number; headers: Record<string, string>; body: string } | null;
+
+async function call<T>(input: Record<string, unknown>): Promise<T> {
+  return (await (
+    await mf.dispatchFetch('https://fixture.test', {
+      method: 'POST',
+      body: JSON.stringify({ now: NOW, ...input }),
+    })
+  ).json()) as T;
+}
+async function newsroom(
+  path: string,
+  init: {
+    method?: string;
+    body?: unknown;
+    key?: string | null;
+    keyHash?: string;
+    now?: number;
+    headers?: Record<string, string>;
+  } = {},
+) {
+  const headers: Record<string, string> = { ...init.headers };
+  if (init.key !== null) headers.Authorization = 'Bearer ' + (init.key ?? KEY);
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await call<Http>({
+    action: 'newsroom',
+    url: ORIGIN + '/api/newsroom/articles' + path,
+    method: init.method ?? 'GET',
+    headers,
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    keyHash: init.keyHash ?? KEY_HASH,
+    ...(init.now ? { now: init.now } : {}),
+  });
+  return { status: r!.status, json: r!.body ? JSON.parse(r!.body) : null, raw: r!.body };
+}
+const db = () => mf.getD1Database('DB');
+const count = async (sql: string, ...bind: unknown[]) =>
+  (await (
+    await db()
+  )
+    .prepare(sql)
+    .bind(...bind)
+    .first<{ n: number }>())!.n;
+const create = async (title: string, body: string) => {
+  const r = await newsroom('', { method: 'POST', body: { title, body } });
+  expect(r.status).toBe(201);
+  return r.json as { id: string; version: number };
+};
+const publish = (id: string, version: number, extra: Record<string, unknown> = {}) =>
+  newsroom('/' + id + '/publish', {
+    method: 'POST',
+    body: { expectedVersion: version, summary: 'AI 記者の概要', tags: ['ハブ'], ...extra },
+  });
+
+beforeAll(async () => {
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      scriptPath: '.worker/agent-mcp-test.js',
+      compatibilityDate: '2026-11-03',
+      d1Databases: ['DB'],
+    }),
+  );
+  const d = await mf.getD1Database('DB');
+  for (const file of readdirSync('migrations')
+    .filter((n) => n.endsWith('.sql'))
+    .sort()) {
+    const raw = readFileSync('migrations/' + file, 'utf8');
+    const statements = (
+      raw.includes('-- @statement') ? raw.split(/^-- @statement\s*$/m) : raw.split(/;\s*(?:\n|$)/)
+    )
+      .map((sql) => sql.replace(/^--.*$/gm, '').trim())
+      .filter(Boolean);
+    await d.batch(statements.map((sql) => d.prepare(sql)));
+  }
+  // A fictional student with a public profile and a private draft, which the newsroom must never reach.
+  await d.batch([
+    d
+      .prepare(
+        "INSERT INTO private_accounts(id,google_subject,email,status,created_at_ms) VALUES('account-s','subject-s','s@st.kobedenshi.ac.jp','active',?)",
+      )
+      .bind(NOW),
+    d.prepare(
+      "INSERT INTO public_profiles(id,display_name,department,year_label,bio,initials,is_sample) VALUES('pub-s','公開名S','分野','学年','自己紹介','S',0)",
+    ),
+    d.prepare(
+      "INSERT INTO account_public_profiles(owner_account_id,public_profile_id) VALUES('account-s','pub-s')",
+    ),
+    d
+      .prepare(
+        "INSERT INTO private_article_drafts(id,owner_account_id,title,body,version,updated_at_ms) VALUES('00000000-0000-4000-8000-000000000001','account-s','学生の下書き','学生の本文',1,?)",
+      )
+      .bind(NOW),
+  ]);
+});
+afterAll(async () => {
+  await mf?.dispose();
+});
+
+describe('the AI writer account (migration 0063)', () => {
+  it('is an AI-named public profile without a school Google identity', async () => {
+    const row = await (
+      await db()
+    )
+      .prepare(
+        "SELECT a.status,a.google_subject,a.email,p.display_name,p.bio,p.initials FROM private_accounts a JOIN account_public_profiles m ON m.owner_account_id=a.id JOIN public_profiles p ON p.id=m.public_profile_id WHERE a.id='hub-ai-newsroom'",
+      )
+      .first<Record<string, string>>();
+    expect(row).toMatchObject({
+      status: 'active',
+      google_subject: 'service:hub-ai-newsroom',
+      email: '',
+      display_name: 'Hub の AI 記者',
+      initials: 'AI',
+    });
+    expect(row!.bio).toContain('AI が書いています');
+    expect(row!.bio).toContain('人ではありません');
+    expect(
+      await count(
+        'SELECT count(*) n FROM private_enrollment_periods WHERE owner_account_id=?',
+        'hub-ai-newsroom',
+      ),
+    ).toBe(0);
+  });
+});
+
+describe('the newsroom key', () => {
+  it('is closed without a configured hash, and refuses a missing or wrong key before reading', async () => {
+    expect((await newsroom('', { keyHash: '' })).status).toBe(404);
+    expect((await newsroom('', { keyHash: 'not-a-hash' })).status).toBe(404);
+    expect((await newsroom('', { key: null })).status).toBe(401);
+    const wrong = 'ksh_nr_' + randomBytes(32).toString('base64url');
+    expect((await newsroom('', { key: wrong })).status).toBe(401);
+    expect((await newsroom('', { key: KEY + 'x' })).status).toBe(401);
+    const refused = await newsroom('', {
+      method: 'POST',
+      key: wrong,
+      body: { title: 't', body: 'b' },
+    });
+    expect(refused.status).toBe(401);
+    expect(
+      await count(
+        "SELECT count(*) n FROM private_article_drafts WHERE owner_account_id='hub-ai-newsroom'",
+      ),
+    ).toBe(0);
+    // An agent connection token or a session is not a newsroom key.
+    expect((await newsroom('', { key: 'ksh_at_' + 'A'.repeat(43) })).status).toBe(401);
+  });
+  it('lists, with the profile URL and the daily limit', async () => {
+    const r = await newsroom('');
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({
+      profileUrl: ORIGIN + '/students/hub-ai',
+      dailyLimit: 3,
+      publishedLast24h: 0,
+    });
+  });
+});
+
+describe('drafts of the AI writer', () => {
+  it('creates, reads, updates and deletes its own unpublished draft, marked 「AI が生成」', async () => {
+    const d = await create('下書きだけの記事', '## 本文\n下書き');
+    expect(d.version).toBe(1);
+    expect(
+      await count(
+        "SELECT count(*) n FROM article_ai_disclosures WHERE draft_id=? AND level='generated'",
+        d.id,
+      ),
+    ).toBe(1);
+    const read = await newsroom('/' + d.id);
+    expect(read.json).toMatchObject({
+      title: '下書きだけの記事',
+      body: '## 本文\n下書き',
+      articleUrl: null,
+    });
+    const updated = await newsroom('/' + d.id, {
+      method: 'PUT',
+      body: { title: '直した下書き', body: '直した本文', expectedVersion: 1 },
+    });
+    expect(updated.json).toMatchObject({ title: '直した下書き', version: 2 });
+    const stale = await newsroom('/' + d.id, {
+      method: 'PUT',
+      body: { title: 'x', body: 'y', expectedVersion: 1 },
+    });
+    expect(stale.status).toBe(409);
+    expect(
+      (await newsroom('/' + d.id, { method: 'DELETE', body: { expectedVersion: 1 } })).status,
+    ).toBe(409);
+    expect(
+      (await newsroom('/' + d.id, { method: 'DELETE', body: { expectedVersion: 2 } })).json,
+    ).toEqual({ deleted: true });
+    expect((await newsroom('/' + d.id)).status).toBe(404);
+    expect(await count('SELECT count(*) n FROM article_publications WHERE draft_id=?', d.id)).toBe(
+      0,
+    );
+  });
+  it('accepts only the typed fields', async () => {
+    expect((await newsroom('', { method: 'POST', body: { title: '', body: 'b' } })).status).toBe(
+      400,
+    );
+    expect((await newsroom('', { method: 'POST', body: { title: 't', body: '  ' } })).status).toBe(
+      400,
+    );
+    expect(
+      (await newsroom('', { method: 'POST', body: { title: 't', body: 'b', authorId: 'pub-s' } }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await newsroom('', { method: 'POST', body: { title: 'a\nb', body: 'b' } })).status,
+    ).toBe(400);
+    expect((await newsroom('/not-a-uuid')).status).toBe(404);
+    expect(
+      (await newsroom('/00000000-0000-4000-8000-000000000001/stop', { method: 'POST', body: {} }))
+        .status,
+    ).toBe(404);
+  });
+  it("never reads, changes, publishes or deletes another account's draft", async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect((await newsroom('/' + id)).status).toBe(404);
+    expect(
+      (
+        await newsroom('/' + id, {
+          method: 'PUT',
+          body: { title: 'x', body: 'y', expectedVersion: 1 },
+        })
+      ).status,
+    ).toBe(409);
+    expect((await publish(id, 1)).status).toBe(404);
+    expect(
+      (
+        await newsroom('/' + id + '/revise', {
+          method: 'POST',
+          body: { title: 'x', body: 'y', expectedVersion: 1 },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await newsroom('/' + id, { method: 'DELETE', body: { expectedVersion: 1 } })).status,
+    ).toBe(409);
+    const row = await (
+      await db()
+    )
+      .prepare('SELECT title,body,version FROM private_article_drafts WHERE id=?')
+      .bind(id)
+      .first();
+    expect(row).toEqual({ title: '学生の下書き', body: '学生の本文', version: 1 });
+    expect(await count('SELECT count(*) n FROM article_publications WHERE draft_id=?', id)).toBe(0);
+  });
+});
+
+describe('publishing as the AI writer', () => {
+  it('publishes under 「Hub の AI 記者」 with the 「AI が生成」 mark, then edits it in place', async () => {
+    const d = await create('AI 記者の記事', '## はじめに\nハブで見つけた話題');
+    const r = await publish(d.id, d.version, { audience: '1年生' });
+    expect(r.status).toBe(201);
+    const articleId = r.json.articleId as string;
+    expect(r.json.articleUrl).toBe(ORIGIN + '/articles/' + articleId);
+    const article = await call<{ entry: Record<string, unknown>; author: Record<string, unknown> }>(
+      {
+        action: 'readPublished',
+        draft: articleId,
+      },
+    );
+    expect(article.entry).toMatchObject({
+      title: 'AI 記者の記事',
+      summary: 'AI 記者の概要',
+      tags: ['ハブ'],
+      audience: '1年生',
+    });
+    expect(article.author).toMatchObject({ id: 'hub-ai', name: 'Hub の AI 記者' });
+    expect(await call({ action: 'aiPublic', input: [articleId] })).toEqual({
+      [articleId]: 'generated',
+    });
+    expect(
+      await (
+        await db()
+      )
+        .prepare('SELECT account_id,via,grant_id FROM ai_article_publications WHERE content_id=?')
+        .bind(articleId)
+        .first(),
+    ).toEqual({ account_id: 'hub-ai-newsroom', via: 'newsroom', grant_id: null });
+    // Once published: no second publication, no draft-only edit, no delete.
+    expect((await publish(d.id, d.version)).json.error).toBe('already_published');
+    expect(
+      (
+        await newsroom('/' + d.id, {
+          method: 'PUT',
+          body: { title: 'x', body: 'y', expectedVersion: d.version },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await newsroom('/' + d.id, { method: 'DELETE', body: { expectedVersion: d.version } }))
+        .status,
+    ).toBe(409);
+    // revise keeps it public and carries the summary and tags over.
+    const revised = await newsroom('/' + d.id + '/revise', {
+      method: 'POST',
+      body: {
+        title: 'AI 記者の記事（直した）',
+        body: '## はじめに\n直した',
+        expectedVersion: d.version,
+      },
+    });
+    expect(revised.status).toBe(200);
+    expect(revised.json).toMatchObject({ articleId, version: d.version + 1 });
+    const after = await call<{ entry: Record<string, unknown> }>({
+      action: 'readPublished',
+      draft: articleId,
+    });
+    expect(after.entry).toMatchObject({
+      title: 'AI 記者の記事（直した）',
+      body: '## はじめに\n直した',
+      summary: 'AI 記者の概要',
+    });
+    expect(
+      (await newsroom('')).json.drafts.find((x: { id: string }) => x.id === d.id),
+    ).toMatchObject({ articleUrl: ORIGIN + '/articles/' + articleId });
+  });
+  it('refuses secret-looking text, AI memos and photo markers without echoing the value', async () => {
+    const secret = 'ghp_' + 'D'.repeat(36);
+    for (const body of [
+      '鍵 ' + secret,
+      '（AIメモ：選んだ理由）\n\n本文',
+      '本文\n\n（写真：画面）',
+    ]) {
+      const d = await create('検査で止まる', body);
+      const r = await publish(d.id, d.version);
+      expect(r.status).toBe(422);
+      expect(r.raw).not.toContain(secret);
+      expect(
+        await count('SELECT count(*) n FROM article_publications WHERE draft_id=?', d.id),
+      ).toBe(0);
+      expect(
+        (await newsroom('/' + d.id, { method: 'DELETE', body: { expectedVersion: d.version } }))
+          .status,
+      ).toBe(200);
+    }
+  });
+  it('validates the public fields like the app does', async () => {
+    const d = await create('項目の検査', '本文');
+    expect((await publish(d.id, d.version, { summary: '' })).status).toBe(400);
+    expect((await publish(d.id, d.version, { tags: ['a', 'b', 'c', 'd', 'e', 'f'] })).status).toBe(
+      400,
+    );
+    expect((await publish(d.id, d.version, { tags: ['x'.repeat(25)] })).status).toBe(400);
+    expect((await publish(d.id, d.version, { confirmPublic: false })).status).toBe(400);
+    expect((await publish(d.id, d.version + 1)).json.error).toBe('version_conflict');
+    expect(
+      (await newsroom('/' + d.id, { method: 'DELETE', body: { expectedVersion: d.version } }))
+        .status,
+    ).toBe(200);
+  });
+  it('publishes at most 3 in 24 hours (counting the one above), then refuses with 429', async () => {
+    const results: number[] = [];
+    for (let n = 0; n < 3; n++) {
+      const d = await create('上限 ' + n, '本文 ' + n);
+      results.push((await publish(d.id, d.version)).status);
+    }
+    expect(results).toEqual([201, 201, 429]);
+    expect((await newsroom('')).json.publishedLast24h).toBe(3);
+    // A day later the window has moved on.
+    const later = NOW + 24 * 60 * 60_000 + 1;
+    const d = await newsroom('', {
+      method: 'POST',
+      body: { title: '翌日', body: '本文' },
+      now: later,
+    });
+    const next = await newsroom('/' + d.json.id + '/publish', {
+      method: 'POST',
+      now: later,
+      body: { expectedVersion: 1, summary: '翌日の概要', tags: [] },
+    });
+    expect(next.status).toBe(201);
+  });
+  it('stops editing while a report is open, hides on a stop, and stops everything when the account is suspended', async () => {
+    const d = await create('通報される記事', '本文');
+    // Today's limit is full, so this one is published two days later.
+    const later = NOW + 2 * 24 * 60 * 60_000;
+    const published = (
+      await newsroom('/' + d.id + '/publish', {
+        method: 'POST',
+        now: later,
+        body: { expectedVersion: d.version, summary: '概要', tags: [] },
+      })
+    ).json.articleId;
+    expect(published).toBeTruthy();
+    await (
+      await db()
+    )
+      .prepare(
+        'INSERT INTO article_reports(id,content_id,reporter_account_id,reason,created_at_ms) VALUES(?,?,?,?,?)',
+      )
+      .bind(crypto.randomUUID(), published, 'account-s', 'spam', later)
+      .run();
+    const blocked = await newsroom('/' + d.id + '/revise', {
+      method: 'POST',
+      now: later,
+      body: { title: '通報中に直す', body: '本文2', expectedVersion: d.version },
+    });
+    expect(blocked.status).toBe(409);
+    expect((await newsroom('/' + d.id, { now: later })).json.version).toBe(d.version);
+    await (
+      await db()
+    )
+      .prepare(
+        'INSERT INTO article_publication_stops(content_id,owner_account_id,source_version,stopped_at_ms) VALUES(?,?,?,?)',
+      )
+      .bind(published, 'hub-ai-newsroom', d.version, later)
+      .run();
+    expect(await call({ action: 'readPublished', draft: published })).toBeNull();
+    await (
+      await db()
+    )
+      .prepare("UPDATE private_accounts SET status='suspended' WHERE id='hub-ai-newsroom'")
+      .run();
+    expect(
+      (await newsroom('', { method: 'POST', body: { title: 't', body: 'b' }, now: later })).status,
+    ).toBe(409);
+    expect((await newsroom('/' + d.id, { now: later })).status).toBe(404);
+    await (
+      await db()
+    )
+      .prepare("UPDATE private_accounts SET status='active' WHERE id='hub-ai-newsroom'")
+      .run();
+  });
+});

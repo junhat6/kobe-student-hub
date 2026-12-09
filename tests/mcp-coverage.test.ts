@@ -49,8 +49,12 @@ describe('MCP 対応表（docs/loop/mcp-coverage.json）', () => {
     for (const o of coverage.ops) expect(Object.keys(coverage.classes)).toContain(o.class);
   });
 
-  it('初めての公開は human-only で、human-only・excluded・operator には tool が無く根拠がある', () => {
-    expect(coverage.ops.find((o) => o.id === 'article.first-publish')?.class).toBe('human-only');
+  it('記事の初めての公開は publish_draft（2026-12-09）、作品・Q&A は human-only で、human-only・excluded・operator には tool が無く根拠がある', () => {
+    expect(coverage.ops.find((o) => o.id === 'article.first-publish')).toMatchObject({
+      class: 'mcp',
+      tool: 'publish_draft',
+    });
+    expect(coverage.ops.find((o) => o.id === 'qa.first-publish')?.class).toBe('human-only');
     for (const o of coverage.ops.filter((o) => o.class !== 'mcp')) {
       expect(o.tool, o.id).toBeUndefined();
       if (o.class !== 'gap') expect(o.basis, o.id).toBeTruthy();
@@ -257,7 +261,7 @@ describe('集計と Issue の計画', () => {
   });
 
   it('human-only と inspect は Issue にしない', () => {
-    for (const op of ['article.first-publish', 'agent.connect', 'inspect']) {
+    for (const op of ['qa.first-publish', 'agent.connect', 'inspect']) {
       const [row] = tally([ev({ op })]);
       expect(planIssue(row, null, coverage).action).toBe('log-only');
     }

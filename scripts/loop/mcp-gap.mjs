@@ -344,7 +344,7 @@ export function issueBody(plan, coverage) {
       '対応表で `gap`（MCP に足してよい）の操作が、公式 MCP 以外の経路で行われました。finish がこの操作を MCP のツールとして足します。',
       '',
       '- R2（MCP は認証・権限の境界）。別 context の独立検証を経てから release に乗せる。',
-      '- 守ること：本人の接続・在籍期間・所有者の確認、公開 DTO だけを返す、入力は決めた型と上限だけ（DESIGN-PRINCIPLES 原則1）。初めての公開・削除の手段は置かない（恒久条件）。',
+      '- 守ること：本人の接続・在籍期間・所有者の確認、公開 DTO だけを返す、入力は決めた型と上限だけ（DESIGN-PRINCIPLES 原則1）。削除の手段と、作品・Q&A の初めての公開の手段は置かない（恒久条件。記事の公開は publish_draft だけ）。',
       '- 終わったら：`docs/loop/mcp-coverage.json` のこの操作を `class: "mcp"`・`tool: "<名前>"` にし、`npm test`（tests/mcp-coverage.test.ts）を通す。C21 acceptance 4 のツール一覧への追記は replan に頼む（builder は acceptance を変えない）。',
     ],
     mcp: [

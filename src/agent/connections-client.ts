@@ -12,6 +12,8 @@ export interface AgentConnection {
   createdAt: number;
   lastUsedAt: number;
   expiresAt: number;
+  /** False for a connection allowed before the consent screen said it can publish. Older Workers omit it. */
+  canPublish?: boolean;
 }
 export interface AgentDraftHints {
   draftId: string;
@@ -57,7 +59,8 @@ function parseState(value: unknown): AgentConnectionsState | null {
       text(c.clientName, 100) &&
       time(c.createdAt) &&
       time(c.lastUsedAt) &&
-      time(c.expiresAt),
+      time(c.expiresAt) &&
+      (c.canPublish === undefined || typeof c.canPublish === 'boolean'),
   );
   const agentDraftIds = v.agentDraftIds.filter(
     (id): id is string => typeof id === 'string' && uuid.test(id),

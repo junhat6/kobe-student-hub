@@ -9,7 +9,13 @@ import {
   type DraftWriteResult,
   type ProjectDraftWriteResult,
   type PublishedEditResult,
+  type AgentPublishResult,
 } from './connections';
+import {
+  AI_DAILY_PUBLICATIONS,
+  aiPublicationFields,
+  describeContentProblems,
+} from '../ai-publishing';
 import {
   SECRET_KIND_LABELS,
   describeFindings,
@@ -361,7 +367,7 @@ const TOOLS = [
     name: 'update_published_article',
     title: '公開中の記事を直す',
     description:
-      '本人がすでに公開した記事のタイトルと本文を置き換え、公開したまま反映する（概要・タグなどはそのまま）。まだ公開していない下書きは公開できない（初めての公開は本人だけがアプリで行う）。id は list_my_drafts で「公開中」と出た下書きの ID、expected_version は get_my_draft で読んだ版。本人が公開後に下書きを直していて未公開の変更があるとき・公開停止中・通報の確認中は受け付けない。秘密らしき形が見つかったときは反映しない。',
+      '本人がすでに公開した記事のタイトルと本文を置き換え、公開したまま反映する（概要・タグなどはそのまま）。まだ公開していない下書きは publish_draft で公開する。id は list_my_drafts で「公開中」と出た下書きの ID、expected_version は get_my_draft で読んだ版。本人が公開後に下書きを直していて未公開の変更があるとき・公開停止中・通報の確認中は受け付けない。秘密らしき形が見つかったときは反映しない。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -376,6 +382,40 @@ const TOOLS = [
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+  },
+  {
+    name: 'publish_draft',
+    title: '下書きを公開する',
+    description: `本人のまだ公開していない下書きを、保存されている版のまま公開する（誰でも読める記事になる）。公開した記事には「AI が生成」の印が付く（本人はあとで下書き画面から変えられる）。id は list_my_drafts の下書きの ID、expected_version は get_my_draft で読んだ版（この版の本文がそのまま出る）。summary は記事の一覧に出る概要、tags は5個まで。公開してよいか本人に確かめてから呼ぶ。秘密らしき形・「（AIメモ：…）」・「（写真：…）」が本文に残っていれば公開しない。本人が公開を許可した接続だけが使える。1アカウント1日${AI_DAILY_PUBLICATIONS}本まで。削除はできない（公開をやめるのは本人がアプリで行う）。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', pattern: uuidPattern },
+        expected_version: { type: 'integer', minimum: 1 },
+        summary: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 300,
+          description: '記事の一覧と共有のカードに出る概要（1〜2文）',
+        },
+        tags: {
+          type: 'array',
+          maxItems: 5,
+          items: { type: 'string', minLength: 1, maxLength: 24 },
+        },
+        audience: { type: 'string', maxLength: 200, description: '想定する読み手（任意）' },
+        prerequisite: { type: 'string', maxLength: 200, description: '前提知識（任意）' },
+        outcome: { type: 'string', maxLength: 200, description: '読んで得られること（任意）' },
+      },
+      required: ['id', 'expected_version', 'summary'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
       idempotentHint: false,
       openWorldHint: true,
     },
@@ -655,13 +695,34 @@ const publishedEditFailureText: Record<
   unauthorized: writeFailureText.unauthorized,
   not_found: writeFailureText.not_found,
   not_published:
-    'その下書きはまだ公開されていません。初めての公開は本人だけがアプリで行います。update_draft で下書きを直し、本人に公開してもらってください。',
+    'その下書きはまだ公開されていません。update_draft で下書きを直し、初めての公開は本人に確かめてから publish_draft で行ってください。',
   version_conflict: writeFailureText.version_conflict,
   unpublished_changes:
     '本人が公開後に下書きを直していて、まだ公開していない変更があります。公開中の記事は直さず、update_draft で下書きを直して本人に公開してもらってください。',
   unavailable:
     'この記事はいま直せません（公開停止中・通報の確認中・改訂の上限など）。本人にアプリで状態を確かめてもらってください。',
   not_enrolled: writeFailureText.not_enrolled,
+};
+
+const publishFailureText: Record<
+  Exclude<Exclude<AgentPublishResult, { ok: true }>['reason'], 'content'>,
+  string
+> = {
+  unauthorized: writeFailureText.unauthorized,
+  publish_not_allowed:
+    'この接続は公開を許可していません（公開できるようになる前に許可された接続です）。本人に、アプリでこの接続を解除してもう一度接続してもらうか、下書き画面から公開してもらってください。',
+  not_enrolled:
+    '在籍期間の外なので公開できません。本人にアプリで在籍年度を確かめてもらってください。',
+  not_found: writeFailureText.not_found,
+  already_published:
+    'その下書きはもう公開されています（公開停止中を含む）。公開中の記事を直すときは update_published_article を使ってください。',
+  version_conflict:
+    '下書きが先に更新されています。get_my_draft で読み直し、その版で公開してよいか本人に確かめてから送り直してください。',
+  no_profile:
+    '公開用のプロフィールがまだありません。本人にアプリで一度、公開名などのプロフィールを作ってもらってください。',
+  daily_limit: `今日 AI が公開できる本数（1アカウント1日${AI_DAILY_PUBLICATIONS}本）に達しました。下書きのまま残し、明日以降にするか本人に公開してもらってください。`,
+  unavailable:
+    '公開できませんでした。時間をおいて、get_my_draft で状態を確かめてから試してください。',
 };
 
 /** Tool input that breaks the declared types or limits. Answered as HTTP 400 / -32602. */
@@ -740,6 +801,58 @@ function writeInput(
     expectedVersion,
     projectId: typeof projectId === 'string' ? projectId : null,
   };
+}
+
+/** publish_draft input: the draft, its saved version and the public fields of the publish panel. */
+function publishInput(args: unknown) {
+  if (!args || typeof args !== 'object' || Array.isArray(args))
+    throw new InvalidParams('arguments はオブジェクトで渡してください。');
+  const a = args as Record<string, unknown>;
+  const allowed = [
+    'id',
+    'expected_version',
+    'summary',
+    'tags',
+    'audience',
+    'prerequisite',
+    'outcome',
+  ];
+  const unknown = Object.keys(a).filter((k) => !allowed.includes(k));
+  if (unknown.length) throw new InvalidParams('受け付けない項目があります：' + unknown.join(', '));
+  if (typeof a.id !== 'string' || !new RegExp(uuidPattern).test(a.id))
+    throw new InvalidParams('id に下書きの ID を渡してください。');
+  const v = a.expected_version;
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1 || v >= Number.MAX_SAFE_INTEGER)
+    throw new InvalidParams(
+      'expected_version に get_my_draft で読んだ版（1以上の整数）を渡してください。',
+    );
+  if (typeof a.summary !== 'string' || !a.summary.trim() || chars(a.summary) > LIMITS.summary)
+    throw new InvalidParams('summary は1〜300文字の文字列にしてください。');
+  const tags = a.tags ?? [];
+  if (
+    !Array.isArray(tags) ||
+    tags.length > LIMITS.tags ||
+    tags.some(
+      (t) => typeof t !== 'string' || !t.trim() || chars(t) > LIMITS.tagChars || !singleLine(t),
+    )
+  )
+    throw new InvalidParams('tags は5個まで、1個24文字以内の文字列の配列にしてください。');
+  const optional: Record<string, string> = {};
+  for (const key of ['audience', 'prerequisite', 'outcome'] as const) {
+    const value = a[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || chars(value) > 200)
+      throw new InvalidParams(key + ' は200文字以内の文字列にしてください。');
+    optional[key] = value.trim();
+  }
+  const fields = aiPublicationFields({
+    expectedVersion: v,
+    summary: a.summary.trim(),
+    tags: [...new Set((tags as string[]).map((t) => t.trim()))],
+    ...optional,
+  });
+  if (!fields) throw new InvalidParams('summary・tags に使えない文字が含まれています。');
+  return { id: a.id, fields };
 }
 
 /**
@@ -1375,6 +1488,25 @@ export function createAgentHandler(
             },
             articleUrl: url,
           },
+        );
+      }
+      case 'publish_draft': {
+        const input = publishInput(args);
+        const result = await store.publishDraft(access, input.id, input.fields);
+        if (!result) return fail('公開できませんでした。時間をおいて試してください。');
+        if (!result.ok) {
+          if (result.reason === 'unauthorized') return null;
+          if (result.reason === 'content')
+            return fail(
+              '公開していません（下書きはそのまま）。人が読まずに公開されるので、次の点を直してから update_draft で保存し、新しい版で送り直してください。\n' +
+                describeContentProblems(result.problems),
+            );
+          return fail(publishFailureText[result.reason]);
+        }
+        const url = `${origin}/articles/${result.articleId}`;
+        return ok(
+          `公開しました。${url}\n「AI が生成」の印が付いています。本人に「${url} を確かめてください。直すときは下書き画面から直して公開し直せます」と伝えてください。`,
+          { articleId: result.articleId, articleUrl: url },
         );
       }
       case 'create_project_draft':

@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "newsroom": "node scripts/newsroom.mjs",
     "test": "wrangler deploy --dry-run --outdir .worker && node scripts/build-test-fixtures.mjs && vitest run",
     "test:e2e": "playwright test",
     "db:local": "wrangler d1 migrations apply kobe-student-hub-preview --local --force && wrangler d1 execute kobe-student-hub-preview --local --file content-revisions/0001_git_practice.sql && wrangler d1 execute kobe-student-hub-preview --local --file content-revisions/0002_learning_notes.sql && wrangler d1 execute kobe-student-hub-preview --local --file content-revisions/0003_learning_notes_decisions.sql && wrangler d1 execute kobe-student-hub-preview --local --file content-revisions/0004_learning_notes_no_assignment.sql",

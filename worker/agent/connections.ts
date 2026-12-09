@@ -14,6 +14,16 @@ import {
   type QuestionFields,
 } from '../questions';
 import type { ProjectDraft, ProjectFields } from '../../src/project-types';
+import {
+  aiContentProblems,
+  aiFirstPublish,
+  linkAiDraftProject,
+  readAiDraftState,
+  AI_DAILY_PUBLICATIONS,
+  type AiActorGuard,
+  type AiContentProblem,
+  type AiPublicationFields,
+} from '../ai-publishing';
 
 /**
  * Server repository for AI agent connections (MCP over OAuth 2.1).
@@ -82,6 +92,8 @@ export interface AgentConnectionView {
   createdAt: number;
   lastUsedAt: number;
   expiresAt: number;
+  /** Allowed after the consent screen said the agent can publish (migration 0063). */
+  canPublish: boolean;
 }
 export interface AgentDraft {
   id: string;
@@ -125,6 +137,24 @@ export type PublishedEditResult =
         | 'unpublished_changes'
         | 'unavailable'
         | 'not_enrolled';
+    };
+
+/** The first publication of the student's own saved draft by an agent (owner decision 2026-12-09). */
+export type AgentPublishResult =
+  | { ok: true; articleId: string }
+  | { ok: false; reason: 'content'; problems: AiContentProblem[] }
+  | {
+      ok: false;
+      reason:
+        | 'unauthorized'
+        | 'publish_not_allowed'
+        | 'not_enrolled'
+        | 'not_found'
+        | 'already_published'
+        | 'version_conflict'
+        | 'no_profile'
+        | 'daily_limit'
+        | 'unavailable';
     };
 
 /** Writing the student's own unpublished project draft (#298). Never a publication. */
@@ -334,7 +364,7 @@ export class AgentConnectionStore {
       const results = await this.db.batch([
         this.db
           .prepare(
-            `INSERT INTO agent_grants(id,account_id,account_epoch,client_id,client_name,created_at_ms,last_used_at_ms,expires_at_ms) SELECT ?,a.id,a.session_epoch,c.client_id,c.client_name,?,?,? FROM private_accounts a JOIN agent_oauth_clients c ON c.client_id=? WHERE a.id=? AND a.status='active' AND ${liveSessionSql} AND (SELECT count(*) FROM agent_grants x WHERE x.account_id=a.id AND x.revoked_at_ms IS NULL AND x.expires_at_ms>?)<? RETURNING id`,
+            `INSERT INTO agent_grants(id,account_id,account_epoch,client_id,client_name,created_at_ms,last_used_at_ms,expires_at_ms,can_publish) SELECT ?,a.id,a.session_epoch,c.client_id,c.client_name,?,?,?,1 FROM private_accounts a JOIN agent_oauth_clients c ON c.client_id=? WHERE a.id=? AND a.status='active' AND ${liveSessionSql} AND (SELECT count(*) FROM agent_grants x WHERE x.account_id=a.id AND x.revoked_at_ms IS NULL AND x.expires_at_ms>?)<? RETURNING id`,
           )
           .bind(
             grantId,
@@ -813,6 +843,69 @@ export class AgentConnectionStore {
     }
   }
 
+  /**
+   * The first publication of the student's own saved draft (owner decision 2026-12-09). Only for a
+   * connection the student allowed after the consent screen said it can publish (can_publish=1),
+   * inside the enrollment period, at most AI_DAILY_PUBLICATIONS a day per account. The stored draft
+   * at expected_version is what goes public, never text sent with the call, and it always carries
+   * the 「AI が生成」 mark (worker/ai-publishing.ts).
+   */
+  async publishDraft(
+    a: AgentAccess,
+    id: unknown,
+    fields: AiPublicationFields,
+  ): Promise<AgentPublishResult | null> {
+    if (!uuid(id)) return { ok: false, reason: 'not_found' };
+    try {
+      const now = this.now();
+      const auth = await this.db
+        .prepare(
+          `SELECT (SELECT 1 WHERE ${liveAccess}) AS live,(SELECT 1 WHERE ${periodSql}) AS enrolled,(SELECT can_publish FROM agent_grants WHERE id=? AND account_id=?) AS can_publish`,
+        )
+        .bind(...accessBindings(a, now), ...periodBindings(a, now), a.grantId, a.accountId)
+        .first<{ live: number | null; enrolled: number | null; can_publish: number | null }>();
+      if (!auth?.live) return { ok: false, reason: 'unauthorized' };
+      if (auth.can_publish !== 1) return { ok: false, reason: 'publish_not_allowed' };
+      if (!auth.enrolled) return { ok: false, reason: 'not_enrolled' };
+      const state = await readAiDraftState(this.db, a.accountId, id, now);
+      if (!state) return { ok: false, reason: 'not_found' };
+      if (state.contentId !== null) return { ok: false, reason: 'already_published' };
+      if (state.version !== fields.expectedVersion)
+        return { ok: false, reason: 'version_conflict' };
+      if (!state.profile) return { ok: false, reason: 'no_profile' };
+      if (state.today >= AI_DAILY_PUBLICATIONS) return { ok: false, reason: 'daily_limit' };
+      const problems = aiContentProblems(state.title, state.body);
+      if (problems.length) return { ok: false, reason: 'content', problems };
+      const guard: AiActorGuard = {
+        sql: `${liveAccess} AND ${periodSql} AND EXISTS(SELECT 1 FROM agent_grants publish_grant WHERE publish_grant.id=? AND publish_grant.account_id=? AND publish_grant.can_publish=1)`,
+        bindings: [...accessBindings(a, now), ...periodBindings(a, now), a.grantId, a.accountId],
+      };
+      const articleId = await aiFirstPublish(this.db, {
+        accountId: a.accountId,
+        draftId: id,
+        title: state.title,
+        fields,
+        now,
+        guard,
+        via: 'mcp',
+        grantId: a.grantId,
+      });
+      if (!articleId) {
+        // Something changed between the read and the write (a save, a revocation, another publish).
+        const again = await readAiDraftState(this.db, a.accountId, id, now);
+        if (!again) return { ok: false, reason: 'not_found' };
+        if (again.contentId !== null) return { ok: false, reason: 'already_published' };
+        if (again.version !== fields.expectedVersion)
+          return { ok: false, reason: 'version_conflict' };
+        return { ok: false, reason: 'unavailable' };
+      }
+      await linkAiDraftProject(this.db, a.accountId, id, articleId, now, guard);
+      return { ok: true, articleId };
+    } catch {
+      return null;
+    }
+  }
+
   // ---- The student's own project drafts, through a connection (#298) ----
   // Only unpublished drafts: a draft that has ever been published (any status) is never read or
   // written here, so the agent cannot change what a public page came from, and there is no path to
@@ -1069,7 +1162,7 @@ export class AgentConnectionStore {
       const now = proof.nowMs;
       const rows = await this.db
         .prepare(
-          `SELECT g.id,g.client_name,g.created_at_ms,g.last_used_at_ms,g.expires_at_ms FROM (SELECT 1 WHERE ${liveSessionSql}) authorized LEFT JOIN agent_grants g ON g.account_id=? AND g.revoked_at_ms IS NULL AND g.expires_at_ms>? AND g.account_epoch=(SELECT session_epoch FROM private_accounts WHERE id=?) ORDER BY g.created_at_ms DESC LIMIT 20`,
+          `SELECT g.id,g.client_name,g.created_at_ms,g.last_used_at_ms,g.expires_at_ms,g.can_publish FROM (SELECT 1 WHERE ${liveSessionSql}) authorized LEFT JOIN agent_grants g ON g.account_id=? AND g.revoked_at_ms IS NULL AND g.expires_at_ms>? AND g.account_epoch=(SELECT session_epoch FROM private_accounts WHERE id=?) ORDER BY g.created_at_ms DESC LIMIT 20`,
         )
         .bind(...liveSessionBindings(proof), proof.accountId, now, proof.accountId)
         .all<{
@@ -1078,6 +1171,7 @@ export class AgentConnectionStore {
           created_at_ms: number;
           last_used_at_ms: number;
           expires_at_ms: number;
+          can_publish: number;
         }>();
       if (!rows.results.length) return null;
       const drafts = await this.db
@@ -1121,6 +1215,7 @@ export class AgentConnectionStore {
             createdAt: r.created_at_ms,
             lastUsedAt: r.last_used_at_ms,
             expiresAt: r.expires_at_ms,
+            canPublish: r.can_publish === 1,
           })),
         agentDraftIds: drafts.results.map((r) => r.draft_id),
         agentProjectDraftIds: projectDrafts.results.map((r) => r.draft_id),
