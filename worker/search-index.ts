@@ -135,12 +135,13 @@ export async function cleanSearchText(db: D1Database): Promise<boolean> {
     .run();
   const candidates = await db
     .prepare(
-      `SELECT d.doc,d.item_id,d.revision,length(CAST(c.body AS BLOB)) bytes FROM search_documents d JOIN content c ON c.id=d.item_id AND c.kind='article' AND c.is_sample=0 AND c.status='published' WHERE d.kind='article' AND d.listed=1 AND (d.text_revision IS NULL OR d.text_revision<>d.revision) ORDER BY d.doc LIMIT ${TEXT_CANDIDATES}`,
+      `SELECT d.doc,d.item_id,d.revision,length(CAST(c.body AS BLOB)) bytes FROM search_documents d JOIN content c ON c.id=d.item_id AND c.kind='article' AND c.is_sample=0 AND c.status='published' WHERE d.kind='article' AND d.listed=1 AND (d.text_revision IS NULL OR d.text_revision<>d.revision) ORDER BY d.doc LIMIT ${TEXT_CANDIDATES + 1}`,
     )
     .all<{ doc: number; item_id: string; revision: number; bytes: number }>();
   const chosen: typeof candidates.results = [];
   let bytes = 0;
-  for (const row of candidates.results) {
+  // 1 件多く読み、残りがあるかを知る（選ぶのは TEXT_CANDIDATES 件まで）。
+  for (const row of candidates.results.slice(0, TEXT_CANDIDATES)) {
     if (chosen.length && bytes + row.bytes > TEXT_BYTES) break;
     chosen.push(row);
     bytes += row.bytes;
