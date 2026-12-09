@@ -49,6 +49,10 @@ import {
 import SlashMenu, { slashOptionId } from './live/SlashMenu';
 import SvgFigure from '../SvgFigure';
 import './live/live.css';
+import { installCspStyles } from './live/csp-styles';
+
+// 本番の CSP が CodeMirror の <style> を止めるので、EditorView を作る前に写す仕組みを入れる（csp-styles.ts）。
+installCspStyles();
 
 /**
  * The Markdown body field (#306, C25). CodeMirror 6 edits the Markdown string itself, so opening a

@@ -1,3 +1,4 @@
+import { cellWidthClass } from './csp-styles';
 import {
   EditorSelection,
   EditorState,
@@ -364,25 +365,18 @@ class TableAddWidget extends WidgetType {
 }
 
 class EmptyCellWidget extends WidgetType {
-  constructor(readonly style: string) {
+  constructor(readonly width: string) {
     super();
   }
   eq(other: EmptyCellWidget) {
-    return other.style === this.style;
+    return other.width === this.width;
   }
   toDOM() {
     const dom = document.createElement('span');
-    dom.className = 'cm-live-cell';
-    dom.setAttribute('style', this.style);
+    dom.className = 'cm-live-cell ' + this.width;
     dom.setAttribute('aria-hidden', 'true');
     return dom;
   }
-}
-
-/** 表の 1 列の幅。全角の文字数に合わせ、表が欄の幅を超えないよう列の数で割った幅で止める。 */
-function cellStyle(width: number, columns: number): string {
-  const em = Math.min(Math.max(width, 3), 20);
-  return `width: min(calc(${em}em + 1.5rem), calc((100% - 2rem) / ${columns}))`;
 }
 
 const hide = Decoration.replace({});
@@ -528,12 +522,13 @@ function buildDecorations(state: EditorState, hooks: Hooks) {
           const from = line.from + parsed.pipes[index] + 1;
           const to = line.from + (parsed.pipes[index + 1] ?? line.text.trimEnd().length);
           if (!table) return;
-          const style = cellStyle(table.widths[index] ?? 0, table.columns);
+          // 幅は style 属性でなくクラスで渡す（本番の CSP は style 属性を止める。csp-styles.ts）。
+          const width = cellWidthClass(table.widths[index] ?? 0, table.columns);
           if (to === from)
             decorations.push(
-              Decoration.widget({ widget: new EmptyCellWidget(style), side: -1 }).range(from),
+              Decoration.widget({ widget: new EmptyCellWidget(width), side: -1 }).range(from),
             );
-          else add(from, to, Decoration.mark({ class: 'cm-live-cell', attributes: { style } }));
+          else add(from, to, Decoration.mark({ class: 'cm-live-cell ' + width }));
         });
         if (readOnly) break;
         if (parsed.role === 'head')
