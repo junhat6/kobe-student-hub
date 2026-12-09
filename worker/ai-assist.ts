@@ -30,8 +30,11 @@ import {
 export const AI_ASSIST_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 /** サイト全体の 1 日の上限。無料枠 10,000 のうち、意味検索の埋め込み（bge-m3）の分を残す。 */
 export const AI_ASSIST_DAILY_NEURONS = 7000;
-/** 1 人 1 日の上限。1 人でサイト全体の枠を使い切れないようにする（ふつうの 1 回は 20〜60）。 */
-export const AI_ASSIST_PERSON_DAILY_NEURONS = 1500;
+/**
+ * 1 人 1 日の上限。1 人でサイト全体の枠を使い切れないようにする（ふつうの 1 回は 20〜60、会話の 1 回は 60〜150）。
+ * AI と話して書く（DECISIONS 2026-12-09）で 1 本書き上げられるよう 1,500 から上げた。サイト全体の上限は変えない。
+ */
+export const AI_ASSIST_PERSON_DAILY_NEURONS = 2500;
 /** 料金表の neurons / 100 万 tokens（mistral-small-3.1-24b-instruct）。 */
 const NEURONS_PER_INPUT_TOKEN = 31876 / 1e6;
 const NEURONS_PER_OUTPUT_TOKEN = 50488 / 1e6;
@@ -257,7 +260,7 @@ const PR_MATERIAL_CHARS = 7000;
 
 // ---- Workers AI ----
 
-type Message = { role: 'system' | 'user'; content: string };
+type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 type AiAnswer = { text: string | Record<string, unknown>; neurons: number };
 
 export async function runModel(

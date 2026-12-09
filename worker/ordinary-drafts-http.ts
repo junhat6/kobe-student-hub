@@ -16,6 +16,8 @@ import { handleSearch } from './search-http';
 import type { SearchBindings } from './search';
 import { createAiAssistHandler, type AiAssistBindings } from './ai-assist';
 import { AI_ASSIST_PATH } from '../src/shared/ai-assist';
+import { createWritingChatHandler } from './writing-chat';
+import { WRITING_CHAT_PATH } from '../src/shared/writing-chat';
 import { createPublicStudentHandler } from './public-students-http';
 import { createPrivateProjectHandler } from './projects-http';
 import { createPrivateProjectReportHandler } from './project-reports-http';
@@ -107,9 +109,11 @@ export function createOrdinaryDraftHandler(
     clock,
   );
   const aiAssist = createAiAssistHandler(db, origin, options.aiAssist ?? {}, clock);
+  const writingChat = createWritingChatHandler(db, origin, options.aiAssist ?? {}, clock);
   return async (request: Request): Promise<Response | null> => {
     const path = new URL(request.url).pathname;
     if (path.startsWith(AI_ASSIST_PATH + '/')) return aiAssist(request);
+    if (path.startsWith(WRITING_CHAT_PATH + '/')) return writingChat(request);
     if (path === '/api/search')
       return handleSearch(request, db, origin, options.search ?? {}, options.waitUntil);
     if (path === OWN_TASTE_PATH || path === SHARED_TASTE_PATH) return taste(request);

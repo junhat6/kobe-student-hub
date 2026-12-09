@@ -52,6 +52,11 @@ function WriteMenu() {
       <Menu.Portal>
         <Menu.Positioner sideOffset={8} align="end" className="menu-positioner">
           <Menu.Popup className="menu-popup">
+            {/* AI と話して書く (DECISIONS 2026-12-09) comes first: answering is easier than a blank page. */}
+            <MenuLink to="/drafts?start=chat">
+              <b>AI と話して書く</b>
+              <small>聞かれたことに答えると、記事ができる</small>
+            </MenuLink>
             <MenuLink to="/drafts">
               <b>記事を書く</b>
               <small>学んだこと・試したことを書く</small>

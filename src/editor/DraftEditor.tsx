@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@base-ui/react/button';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Breadcrumbs, { MY_PAGE_TRAIL } from '../shell/Breadcrumbs';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { createDraftClient, type EditorDraft, type DraftSummary } from './draft-client';
@@ -35,6 +35,12 @@ import { rememberTopic, type WritingTemplate } from '../shared/writing-prompts';
 import { AiDraftStarter } from './AiWriting';
 import { createAiAssistClient } from './ai-assist-client';
 import { createAiDisclosureClient } from './ai-disclosure-client';
+import ChatPane from './chat/ChatPane';
+import AiChangeReview from './chat/AiChangeReview';
+import { createChatClient } from './chat/chat-client';
+import { aiShare } from './chat/line-diff';
+import Icon from '../shared/Icon';
+import { applyEdits, type ChatTurn } from '../shared/writing-chat';
 /**
  * CodeMirror (#306) is its own chunk: fetched when the writing screen mounts, never part of the
  * top or article pages' initial JS. Only code is fetched; nothing private is requested.
@@ -105,6 +111,23 @@ export default function DraftEditor({
   const EditorRegion = ordinary ? 'section' : 'main';
   const client = useMemo(() => createDraftClient(csrfToken, fetcher), [csrfToken, fetcher]);
   const aiAsk = useMemo(() => createAiAssistClient(csrfToken, fetcher), [csrfToken, fetcher]);
+  // AI と話して書く (DECISIONS 2026-12-09): the conversation on the left, this editor on the right.
+  const chatClient = useMemo(() => createChatClient(csrfToken, fetcher), [csrfToken, fetcher]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
+  /** both = side by side (on phones: the conversation); chat / article = that pane full screen. */
+  const [chatView, setChatView] = useState<'both' | 'chat' | 'article'>('both');
+  const [chatTags, setChatTags] = useState<string[]>([]);
+  const [articleFresh, setArticleFresh] = useState(false);
+  /** The AI's last change, already in the editor: kept by writing on or 受け入れる, undone by 戻す. */
+  const [aiReview, setAiReview] = useState<{
+    before: { title: string; body: string };
+    after: { title: string; body: string };
+  } | null>(null);
+  /** Lines the AI wrote in this draft's conversation, for the 「AI による生成」 level (G17). */
+  const aiLines = useRef(new Set<string>());
+  const aiLevel = useRef<'assisted' | 'generated' | null>(null);
   // Bumped after an AI draft set the 「AI が生成」 mark, so the publish panel reads it again.
   const [disclosureRevision, setDisclosureRevision] = useState(0);
   const [list, setList] = useState<DraftSummary[]>([]);
@@ -233,6 +256,10 @@ export default function DraftEditor({
   const currentText = useRef(text);
   currentText.current = text;
   const dirty = Boolean(draft && !same(text, draft));
+  // Writing on after an AI change keeps it: the review bar leaves once the text is no longer the AI's.
+  useEffect(() => {
+    if (aiReview && !same(text, aiReview.after)) setAiReview(null);
+  }, [text, aiReview]);
   const bytes = useMemo(() => new TextEncoder().encode(text.body).byteLength, [text.body]);
   const invalid =
     Array.from(text.title).length > 200
@@ -468,12 +495,102 @@ export default function DraftEditor({
     setAutosavePaused(false);
     setDeletion('idle');
     setPreview(false);
+    setAiReview(null);
+    setChatTags([]);
+    aiLines.current = new Set();
+    aiLevel.current = null;
     setStatus(
       value.title
         ? '保存済みの下書きを開きました。'
         : '下書きを作成しました。タイトルや本文を書いてみましょう。',
     );
-    requestAnimationFrame(() => titleRef.current?.focus());
+    // While talking with the AI, the cursor stays in the conversation.
+    if (!chatOpenRef.current) requestAnimationFrame(() => titleRef.current?.focus());
+  }
+  /** The draft a conversation writes into: created on the first message, not on opening the screen. */
+  async function ensureChatDraft(): Promise<string | null> {
+    if (draft) return draft.id;
+    // The first message can come while the draft list is still loading: wait for it, briefly.
+    for (let waited = 0; lock.current && waited < 10000; waited += 100)
+      await new Promise((r) => setTimeout(r, 100));
+    if (!writable || lock.current || publicationLock.current || !mounted.current) return null;
+    let id: string | null = null;
+    await run(async () => {
+      setOpening(true);
+      try {
+        const value = await client.createEmpty();
+        if (mounted.current) {
+          remember(value);
+          open(value);
+          id = value.id;
+        }
+      } catch {
+        if (mounted.current)
+          setStatus('下書きを作成できませんでした。少し時間をおいてお試しください。');
+      } finally {
+        if (mounted.current) setOpening(false);
+      }
+    }, true);
+    return id;
+  }
+  /**
+   * An answer's changes go straight into the article (the author sees them grow), with a review bar
+   * to keep or undo them. 別の答え replaces the change it answers again, if nothing was written since.
+   */
+  function applyChatTurn(turn: ChatTurn, again: boolean) {
+    if (!draft || editingLocked || compositionRef.current) return;
+    const now = currentText.current;
+    const base = again && aiReview && same(now, aiReview.after) ? aiReview.before : now;
+    const next = applyEdits({ title: base.title, tags: chatTags, body: base.body }, turn.edits);
+    for (const section of turn.edits.sections)
+      for (const line of section.body.split('\n'))
+        if (line.trim()) aiLines.current.add(line.trim());
+    setChatTags(next.tags);
+    if (next.title === base.title && next.body === base.body) {
+      if (again && aiReview && same(now, aiReview.after)) {
+        cancelAutosave();
+        setText(base);
+        setAiReview(null);
+      }
+      return;
+    }
+    cancelAutosave();
+    pendingFormat.current = null;
+    const after = { title: next.title, body: next.body };
+    setText(after);
+    setAiReview({ before: base, after });
+    if (chatView !== 'article') setArticleFresh(true);
+    syncAiLevel(after.body);
+  }
+  /** G17: mostly the AI's lines → 「AI が生成」, some → 「AI で手伝った」. The author can change it when publishing. */
+  function syncAiLevel(body: string) {
+    if (!draft) return;
+    const share = aiShare(body, aiLines.current);
+    const level = share >= 0.5 ? 'generated' : share > 0 ? 'assisted' : null;
+    if (!level || level === aiLevel.current) return;
+    aiLevel.current = level;
+    createAiDisclosureClient(csrfToken, fetcher)
+      .choose('articles', draft.id, level)
+      .then(() => {
+        if (mounted.current) setDisclosureRevision((n) => n + 1);
+      })
+      .catch(() => {
+        aiLevel.current = null;
+      });
+  }
+  const onChatTurns = useCallback((turns: ChatTurn[]) => {
+    for (const turn of turns)
+      for (const section of turn.edits.sections)
+        for (const line of section.body.split('\n'))
+          if (line.trim()) aiLines.current.add(line.trim());
+  }, []);
+  function undoAiChange() {
+    if (!aiReview || editingLocked || compositionRef.current) return;
+    cancelAutosave();
+    pendingFormat.current = null;
+    setText(aiReview.before);
+    setAiReview(null);
+    setStatus('AI が直す前の記事に戻しました。');
   }
   /** Back to 記事の管理 (#230 ①). Same guards as switching drafts; nothing is sent or deleted. */
   function leave() {
@@ -485,6 +602,9 @@ export default function DraftEditor({
     setComposing(false);
     setBeforeAgent(null);
     setAgentMetadata(null);
+    setChatOpen(false);
+    setChatView('both');
+    setAiReview(null);
     focusAfterLeave.current = true;
     setDraft(null);
     setText({ title: '', body: '' });
@@ -869,6 +989,7 @@ export default function DraftEditor({
       {ordinary && writable && !draft && (status === LIST_READY || status === LIST_EMPTY) && (
         <TopicStarter onStart={(template, tag) => void create({ template, topicTag: tag })} />
       )}
+      {ordinary && writable && !draft && <ChatStarter onStart={() => setChatOpen(true)} />}
       {!ordinary && (
         <>
           <a className="editor-skip" href="#editor-main">
@@ -893,13 +1014,50 @@ export default function DraftEditor({
       <div
         className={
           'editor-layout' +
-          (ordinary ? (draft ? ' editor-layout--writing' : ' editor-layout--manage') : '')
+          (ordinary ? (draft ? ' editor-layout--writing' : ' editor-layout--manage') : '') +
+          (chatOpen ? ' editor-layout--chat' : '')
         }
+        data-view={chatOpen ? chatView : undefined}
       >
+        {chatOpen && (
+          <>
+            {/* Phones show one pane at a time; the dot says the article grew while away. */}
+            <div className="chat-tabs" role="group" aria-label="表示する欄">
+              <Button aria-pressed={chatView !== 'article'} onClick={() => setChatView('both')}>
+                会話
+              </Button>
+              <Button
+                aria-pressed={chatView === 'article'}
+                onClick={() => {
+                  setChatView('article');
+                  setArticleFresh(false);
+                }}
+              >
+                記事
+                {articleFresh && <span className="chat-tab-dot" aria-label="更新あり" />}
+              </Button>
+            </div>
+            <ChatPane
+              client={chatClient}
+              draftId={draft?.id ?? null}
+              ensureDraft={ensureChatDraft}
+              article={(again) => {
+                const now = currentText.current;
+                const base = again && aiReview && same(now, aiReview.after) ? aiReview.before : now;
+                return { title: base.title, tags: chatTags, body: base.body };
+              }}
+              disabled={!writable || editingLocked || publicationBusy || deletionOpen}
+              onAnswer={applyChatTurn}
+              onTurns={onChatTurns}
+              expanded={chatView === 'chat'}
+              onToggleExpand={() => setChatView((v) => (v === 'chat' ? 'both' : 'chat'))}
+            />
+          </>
+        )}
         <aside
           className="editor-sidebar"
           aria-label="自分の下書き"
-          hidden={ordinary && Boolean(draft)}
+          hidden={(ordinary && Boolean(draft)) || chatOpen}
         >
           {ordinary && <Breadcrumbs items={[...MY_PAGE_TRAIL, { label: '記事の管理' }]} />}
           <div className="editor-side-heading">
@@ -930,17 +1088,29 @@ export default function DraftEditor({
           {showPublished && <div className="editor-manage-published">{publishedPanel}</div>}
           {/* The draft list stays mounted behind 公開中 so its state and focus targets survive. */}
           <div className="editor-manage-drafts" hidden={showPublished}>
-            {writable && (
-              <Button
-                ref={newDraftButton}
-                aria-label="新しい下書き"
-                className="editor-primary editor-new"
-                disabled={busy || publicationBusy || deletionOpen}
-                onClick={() => void create()}
-              >
-                ＋ 新しい下書き
-              </Button>
-            )}
+            <div className="editor-new-row">
+              {ordinary && writable && (
+                <Button
+                  className="editor-primary editor-new editor-new-chat"
+                  disabled={busy || publicationBusy || deletionOpen}
+                  onClick={() => setChatOpen(true)}
+                >
+                  <Icon name="sparkle" size={16} />
+                  AI と話して書く
+                </Button>
+              )}
+              {writable && (
+                <Button
+                  ref={newDraftButton}
+                  aria-label="新しい下書き"
+                  className={ordinary ? 'editor-new' : 'editor-primary editor-new'}
+                  disabled={busy || publicationBusy || deletionOpen}
+                  onClick={() => void create()}
+                >
+                  ＋ 新しい下書き
+                </Button>
+              )}
+            </div>
             <div className="editor-list-heading">
               {/* The 「下書き」 tab already names this list; the heading stays for screen readers (原則1). */}
               <h2 className={ordinary ? 'sr-only' : undefined}>保存した下書き</h2>
@@ -1031,16 +1201,40 @@ export default function DraftEditor({
               >
                 ← 記事の管理
               </Button>
-              {writable && (
-                <Button
-                  className="editor-link-button"
-                  aria-label="新しい下書き"
-                  disabled={busy || publicationBusy || deletionOpen}
-                  onClick={() => void create()}
-                >
-                  ＋ 新しい下書き
-                </Button>
-              )}
+              <span className="editor-writing-nav-end">
+                {writable && !chatOpen && (
+                  <Button
+                    className="editor-link-button editor-chat-open"
+                    disabled={busy || publicationBusy || deletionOpen}
+                    onClick={() => setChatOpen(true)}
+                  >
+                    <Icon name="sparkle" size={16} />
+                    AI と話す
+                  </Button>
+                )}
+                {chatOpen && (
+                  <Button
+                    className="chat-icon-button chat-full-toggle"
+                    aria-label={
+                      chatView === 'article' ? '記事を元の幅に戻す' : '記事を全画面にする'
+                    }
+                    aria-pressed={chatView === 'article'}
+                    onClick={() => setChatView((v) => (v === 'article' ? 'both' : 'article'))}
+                  >
+                    <Icon name={chatView === 'article' ? 'shrink' : 'expand'} size={18} />
+                  </Button>
+                )}
+                {writable && !chatOpen && (
+                  <Button
+                    className="editor-link-button"
+                    aria-label="新しい下書き"
+                    disabled={busy || publicationBusy || deletionOpen}
+                    onClick={() => void create()}
+                  >
+                    ＋ 新しい下書き
+                  </Button>
+                )}
+              </span>
             </div>
           )}
           <div className="editor-main-heading" hidden={ordinary && !draft}>
@@ -1110,6 +1304,15 @@ export default function DraftEditor({
                   </span>
                 </p>
               )}
+              {aiReview && (
+                <AiChangeReview
+                  before={aiReview.before}
+                  after={aiReview.after}
+                  disabled={editingLocked}
+                  onKeep={() => setAiReview(null)}
+                  onUndo={undoAiChange}
+                />
+              )}
               <section className="editor-writing-card" aria-label="下書きの編集">
                 <div className="editor-title-head">
                   {/* Zenn・note show the title as the page's big first line with no field label;
@@ -1162,13 +1365,30 @@ export default function DraftEditor({
                     setText((t) => ({ ...t, title }));
                   }}
                 />
-                {ordinary && writable && !preview && !text.body.trim() && (
+                {chatOpen && chatTags.length > 0 && (
+                  <div className="chat-article-tags" role="group" aria-label="タグ">
+                    {chatTags.map((tag) => (
+                      <span key={tag}>
+                        {tag}
+                        <Button
+                          className="chat-icon-button"
+                          aria-label={`タグ「${tag}」を外す`}
+                          disabled={editingLocked}
+                          onClick={() => setChatTags((now) => now.filter((t) => t !== tag))}
+                        >
+                          ×
+                        </Button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {ordinary && writable && !chatOpen && !preview && !text.body.trim() && (
                   <TemplatePicker
                     disabled={editingLocked || composing || busy || publicationBusy}
                     onPick={(template, topicTag) => applyTemplate(template, draft.id, topicTag)}
                   />
                 )}
-                {ordinary && writable && !preview && !text.body.trim() && (
+                {ordinary && writable && !chatOpen && !preview && !text.body.trim() && (
                   <AiDraftStarter
                     key={'ai-' + draft.id}
                     ask={aiAsk}
@@ -1453,6 +1673,7 @@ export default function DraftEditor({
                   suggestionVolatile={agentSuggestionPending}
                   aiAsk={ordinary && writable ? aiAsk : undefined}
                   disclosureRevision={disclosureRevision}
+                  presetTags={chatOpen ? chatTags : undefined}
                   onAiTitle={(title) => {
                     cancelAutosave();
                     setText((t) => ({ ...t, title }));
@@ -1568,7 +1789,27 @@ export default function DraftEditor({
                 </section>
               )}
             </>
-          ) : ordinary ? null : (
+          ) : ordinary ? (
+            chatOpen && (
+              <section className="chat-article-empty" aria-label="記事">
+                <Icon name="doc" size={28} />
+                <p>話した内容から、ここに記事ができていきます。</p>
+                {writable && (
+                  <Button
+                    className="editor-link-button"
+                    disabled={busy || publicationBusy}
+                    onClick={() =>
+                      void ensureChatDraft().then(() =>
+                        requestAnimationFrame(() => titleRef.current?.focus()),
+                      )
+                    }
+                  >
+                    自分で書き始める
+                  </Button>
+                )}
+              </section>
+            )
+          ) : (
             <section className="editor-welcome">
               <span aria-hidden="true">✎</span>
               {writable ? (
@@ -1619,4 +1860,20 @@ function mcpSuggestion(
         minutes: null,
       }
     : null;
+}
+
+/** The 「AI と話して書く」 entry arrives as /drafts?start=chat: open the conversation, once. */
+function ChatStarter({ onStart }: { onStart: () => void }) {
+  const [params, setParams] = useSearchParams();
+  const done = useRef(false);
+  const wanted = params.get('start') === 'chat';
+  useEffect(() => {
+    if (!wanted || done.current) return;
+    done.current = true;
+    const next = new URLSearchParams(params);
+    next.delete('start');
+    setParams(next, { replace: true });
+    onStart();
+  }, [wanted, params, setParams, onStart]);
+  return null;
 }

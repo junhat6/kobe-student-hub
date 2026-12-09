@@ -212,6 +212,34 @@ const paths = {
       <path d="M8 18h12" />
     </>
   ),
+  // AI と話して書く (DECISIONS 2026-12-09): widen a pane to the full screen and back, undo an AI
+  // change, and ask for another answer to the same message.
+  expand: (
+    <>
+      <path d="M14 4h6v6" />
+      <path d="M10 20H4v-6" />
+      <path d="M20 4l-6.5 6.5M4 20l6.5-6.5" />
+    </>
+  ),
+  shrink: (
+    <>
+      <path d="M20 10h-6V4" />
+      <path d="M4 14h6v6" />
+      <path d="M14 10l6.5-6.5M10 14l-6.5 6.5" />
+    </>
+  ),
+  undo: (
+    <>
+      <path d="M9 14L4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </>
+  ),
+  retry: (
+    <>
+      <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+      <path d="M20 4v7h-7" />
+    </>
+  ),
 } as const;
 export type IconName = keyof typeof paths;
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

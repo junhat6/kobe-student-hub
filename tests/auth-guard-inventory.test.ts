@@ -59,6 +59,15 @@ const inventory: Record<string, Inventory> = {
   },
   // #362: the owner's 「AI による生成」 level. Choosing is participation; reading is the owner's.
   // The public lookup returns only the level of ids already read through the public bounds.
+  // AI と話して書く (DECISIONS 2026-12-09): reading one's own draft conversation is the owner's;
+  // adding a turn is participation, rechecked with the draft's ownership in the insert itself.
+  'writing-chat': {
+    className: 'WritingChatStore',
+    private: {
+      list: ['base'],
+      append: ['student'],
+    },
+  },
   'ai-disclosures': {
     className: 'AiDisclosureStore',
     private: {
@@ -620,11 +629,11 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 175 private SQL sites (124 base, 50 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 177 private SQL sites (125 base, 51 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(175);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(124);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(50);
+    expect(guards).toHaveLength(177);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(125);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(51);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)
