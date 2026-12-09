@@ -110,17 +110,22 @@ export async function syncSearchVectors(
 }
 const TABLES = ['search_documents', 'search_qa_documents'] as const;
 
-/** 1 回に入れ直す記事の数（本文を読んで図を解くので、Worker の CPU に収まる数）。 */
-export const TEXT_BATCH = 20;
+/**
+ * 1 回に入れ直す本文の量（UTF-8 のバイト数の合計）。図を解く CPU は本文の量に比例するので、
+ * 本数でなく量で区切る（256KB の本文 1 本でも必ず進む）。Workers の CPU 中は時刻が進まないため時間では区切らない。
+ */
+export const TEXT_BYTES = 256 * 1024;
+const TEXT_CANDIDATES = 64;
 
 /**
  * キーワード索引（search_text）の記事の行から、本文に貼った SVG のタグ・属性を除く（migration 0065）。
  * trigger は本文をそのまま入れるので、revision が text_revision と違う記事の行を見て：
  * - 本文に「<svg」が無い行は、印だけ付ける（1 つの文）
  * - ある行は、図を「text・title・desc の文字」に置き換えた本文で入れ直す
- * 入れ直しは「読んだときの revision のまま、公開中」のときだけ同じ batch（1 つのトランザクション）で行う。
- * その間に改稿・非公開になったら何もしない（trigger が入れた新しい行を古い本文で上書きしない）。次の回が見直す。
- * 戻り値は、まだ残りがあるか。
+ * 入れ直しは 1 つの batch（トランザクション）で、最初の文が「同じ doc・同じ記事・同じ revision・まだ公開中で、
+ * 題・概要・タグ・本文が読んだときと同じ」ことを確かめて仮の印を付け、その印がある行だけを書き換える。
+ * doc は消えた後に別の記事や作り直しで使い回されうるので、doc と revision だけでは確かめない（独立検証の指摘）。
+ * 合わなければ何もせず、次の回が読み直す。戻り値は、まだ残りがあるか。
  */
 export async function cleanSearchText(db: D1Database): Promise<boolean> {
   await db
@@ -128,43 +133,62 @@ export async function cleanSearchText(db: D1Database): Promise<boolean> {
       `UPDATE search_documents SET text_revision=revision WHERE kind='article' AND listed=1 AND (text_revision IS NULL OR text_revision<>revision) AND NOT EXISTS(SELECT 1 FROM content c WHERE c.id=search_documents.item_id AND instr(lower(c.body),'<svg')>0)`,
     )
     .run();
-  const rows = await db
+  const candidates = await db
     .prepare(
-      `SELECT d.doc,d.revision,c.title,c.summary,c.tags_json,c.body FROM search_documents d JOIN content c ON c.id=d.item_id AND c.kind='article' AND c.is_sample=0 AND c.status='published' WHERE d.kind='article' AND d.listed=1 AND (d.text_revision IS NULL OR d.text_revision<>d.revision) ORDER BY d.doc LIMIT ${TEXT_BATCH + 1}`,
+      `SELECT d.doc,d.item_id,d.revision,length(CAST(c.body AS BLOB)) bytes FROM search_documents d JOIN content c ON c.id=d.item_id AND c.kind='article' AND c.is_sample=0 AND c.status='published' WHERE d.kind='article' AND d.listed=1 AND (d.text_revision IS NULL OR d.text_revision<>d.revision) ORDER BY d.doc LIMIT ${TEXT_CANDIDATES}`,
     )
-    .all<{
-      doc: number;
-      revision: number;
-      title: string;
-      summary: string;
-      tags_json: string;
-      body: string;
-    }>();
-  const batch = rows.results.slice(0, TEXT_BATCH);
-  if (!batch.length) return false;
-  const current = `EXISTS(SELECT 1 FROM search_documents WHERE doc=? AND revision=? AND listed=1 AND kind='article')`;
-  await db.batch(
-    batch.flatMap((row) => [
+    .all<{ doc: number; item_id: string; revision: number; bytes: number }>();
+  const chosen: typeof candidates.results = [];
+  let bytes = 0;
+  for (const row of candidates.results) {
+    if (chosen.length && bytes + row.bytes > TEXT_BYTES) break;
+    chosen.push(row);
+    bytes += row.bytes;
+  }
+  if (!chosen.length) return false;
+  const statements: D1PreparedStatement[] = [];
+  for (const row of chosen) {
+    const c = await db
+      .prepare(
+        "SELECT title,summary,tags_json,body FROM content WHERE id=? AND kind='article' AND is_sample=0 AND status='published'",
+      )
+      .bind(row.item_id)
+      .first<{ title: string; summary: string; tags_json: string; body: string }>();
+    if (!c) continue;
+    const staged = `EXISTS(SELECT 1 FROM search_documents WHERE doc=? AND text_revision=-1-revision)`;
+    statements.push(
       db
-        .prepare(`DELETE FROM search_text WHERE rowid=? AND ${current}`)
-        .bind(row.doc, row.doc, row.revision),
-      db
-        .prepare(`INSERT INTO search_text(rowid,title,body) SELECT ?,?,? WHERE ${current}`)
+        .prepare(
+          `UPDATE search_documents SET text_revision=-1-revision WHERE doc=? AND item_id=? AND revision=? AND listed=1 AND kind='article' AND EXISTS(SELECT 1 FROM content c WHERE c.id=? AND c.kind='article' AND c.is_sample=0 AND c.status='published' AND c.title=? AND c.summary=? AND c.tags_json=? AND c.body=?)`,
+        )
         .bind(
           row.doc,
-          row.title,
-          row.summary + '\n' + row.tags_json + '\n' + withSvgText(row.body),
-          row.doc,
+          row.item_id,
           row.revision,
+          row.item_id,
+          c.title,
+          c.summary,
+          c.tags_json,
+          c.body,
+        ),
+      db.prepare(`DELETE FROM search_text WHERE rowid=? AND ${staged}`).bind(row.doc, row.doc),
+      db
+        .prepare(`INSERT INTO search_text(rowid,title,body) SELECT ?,?,? WHERE ${staged}`)
+        .bind(
+          row.doc,
+          c.title,
+          c.summary + '\n' + c.tags_json + '\n' + withSvgText(c.body),
+          row.doc,
         ),
       db
         .prepare(
-          `UPDATE search_documents SET text_revision=revision WHERE doc=? AND revision=? AND listed=1`,
+          `UPDATE search_documents SET text_revision=revision WHERE doc=? AND text_revision=-1-revision`,
         )
-        .bind(row.doc, row.revision),
-    ]),
-  );
-  return rows.results.length > TEXT_BATCH;
+        .bind(row.doc),
+    );
+  }
+  if (statements.length) await db.batch(statements);
+  return candidates.results.length > chosen.length;
 }
 
 async function syncTable(

@@ -110,7 +110,9 @@ export function withSvgText(body: string): string {
   const token = '\u{F8FF}svg\u{F8FF}';
   const { markdown, blocks } = splitSvgBlocks(body, () => token);
   if (!blocks.length) return body;
-  const texts = blocks.map((block) => {
+  const texts = blocks.map((block, index) => {
+    // 記事に出ない図（21 個目から）は検索にも入れない。
+    if (index >= SVG_FIGURES_PER_ARTICLE) return '';
     const figure = parseSvgFigure(block);
     return figure.ok ? searchText(figure.children).replace(/\s+/g, ' ').trim() : '';
   });

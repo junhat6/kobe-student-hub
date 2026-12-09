@@ -5,6 +5,7 @@ import { applyFixtureMigrations } from './helpers/migrations';
 import type { PublicSearchResult } from '../src/types';
 import { fuseRanks, keywordParts, normalizeSearchQuery } from '../worker/search';
 import { FLOW_FIGURE } from './fixtures/svg-figures';
+import { cleanSearchText } from '../worker/search-index';
 
 // 2026-11-29 意味検索：公開中の記事・作品だけが索引に入り、非公開・削除で消え、意味検索が落ちても返ること。
 const O = 'https://app.example.invalid';
@@ -433,5 +434,84 @@ describe('SVG figures in the keyword index', () => {
     expect(rows?.n).toBe(0);
     // コードブロックの中の SVG は文字のまま（記事の画面でも文字として出る）。
     expect(await keyword('viewBox')).toEqual(['SVG の書き方']);
+  });
+
+  // 読んでから書くまでの間に非公開・改稿・作り直しが入っても、古い本文や別の記事の本文を入れない（独立検証の指摘）。
+  const secretFigure = (word: string) =>
+    `<svg viewBox="0 0 10 10"><text x="1" y="5">${word}</text></svg>`;
+  const docOf = async (item: string) =>
+    (
+      await db
+        .prepare("SELECT doc FROM search_documents WHERE kind='article' AND item_id=?")
+        .bind(item)
+        .first<{ doc: number }>()
+    )?.doc;
+  const interrupted = (before: () => Promise<void>) =>
+    ({
+      prepare: (sql: string) => db.prepare(sql),
+      batch: async (statements: D1PreparedStatement[]) => {
+        await before();
+        return db.batch(statements);
+      },
+    }) as unknown as D1Database;
+
+  it('does not put a hidden article figure text into another article that reuses its doc', async () => {
+    const hidden = id();
+    const other = id();
+    await article(hidden, '隠れる記事', `前置き\n\n${secretFigure('ひみつのことば')}`);
+    const doc = await docOf(hidden);
+    await cleanSearchText(
+      interrupted(async () => {
+        await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(hidden).run();
+        await article(other, '別の公開記事', '別の記事の本文');
+      }),
+    );
+    // 末尾の doc は消えた後に使い回される。この試しはその場合を作っている。
+    expect(await docOf(other)).toBe(doc);
+    expect(await keyword('ひみつのこと')).toEqual([]);
+    await cleanSearchText(db);
+    expect(await keyword('別の記事の本文')).toEqual(['別の公開記事']);
+    expect(await keyword('ひみつのこと')).toEqual([]);
+  });
+
+  it('does not write an old body over an article that was hidden, rewritten and shown again', async () => {
+    const item = id();
+    await article(item, '作り直す記事', `前置き\n\n${secretFigure('けしたことば')}`);
+    await cleanSearchText(
+      interrupted(async () => {
+        await db.prepare("UPDATE content SET status='hidden' WHERE id=?").bind(item).run();
+        await db
+          .prepare("UPDATE content SET body=?,status='published' WHERE id=?")
+          .bind(`前置き\n\n${secretFigure('あたらしいことば')}`, item)
+          .run();
+      }),
+    );
+    expect(await keyword('けしたこと')).toEqual([]);
+    await cleanSearchText(db);
+    expect(await keyword('けしたこと')).toEqual([]);
+    expect(await keyword('あたらしいこと')).toEqual(['作り直す記事']);
+    const left = await db
+      .prepare(
+        "SELECT count(*) n FROM search_documents WHERE kind='article' AND item_id=? AND text_revision<>revision",
+      )
+      .bind(item)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+
+  it('never indexes hidden, sample or draft articles through the rewrite', async () => {
+    const sample = id();
+    await article(sample, 'サンプルの図', secretFigure('さんぷるのことば'), { sample: 1 });
+    const hidden = id();
+    await article(hidden, '隠した図', secretFigure('かくしたことば'), { status: 'hidden' });
+    await db
+      .prepare(
+        "INSERT INTO private_article_drafts(id,owner_account_id,title,body,version,updated_at_ms) VALUES(?,'account-a','下書きの図',?,1,0)",
+      )
+      .bind(id(), secretFigure('したがきのことば'))
+      .run();
+    await cleanSearchText(db);
+    for (const word of ['さんぷるのこと', 'かくしたこと', 'したがきのこと'])
+      expect(await keyword(word)).toEqual([]);
   });
 });
