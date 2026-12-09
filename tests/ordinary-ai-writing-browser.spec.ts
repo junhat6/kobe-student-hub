@@ -86,7 +86,7 @@ test('a student drafts from a memo, takes suggestions, uses the slash menu, and 
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('/');
-  const menu = page.locator('.cm-tooltip.slash-menu');
+  const menu = page.getByRole('listbox', { name: '入れるもの' });
   await expect(menu).toBeVisible();
   await expect(menu).toContainText('見出し（大）');
   await page.keyboard.type('code');
@@ -94,7 +94,8 @@ test('a student drafts from a memo, takes suggestions, uses the slash menu, and 
   await shot(page, info, '04-slash');
   await page.keyboard.press('Enter');
   await page.keyboard.type('npm run build');
-  await expectBody(body, /\n```npm run build\n\n```$/);
+  // The code block is put around the line and the cursor waits inside it (DECISIONS 2026-12-09 書き心地).
+  await expectBody(body, /\n```\nnpm run build\n```$/);
   expect(aiCalls).toHaveLength(1);
 
   // 3. Publish panel: suggestions come only when asked, and each is put in by the student.

@@ -222,3 +222,42 @@ test('when the day is used up, the chat says so and the article stays writable b
   await expect(page.getByLabel('タイトル', { exact: true })).toHaveValue('自分で書く架空の題');
   await shot(page, info, '05-limit');
 });
+
+test('「/AI にここを直してもらう」 and 「/AI に続きを聞いてもらう」 in the body send to the chat beside it', async ({
+  page,
+}, info) => {
+  test.setTimeout(90000);
+  const mobile = info.project.name.includes('mobile');
+  await register(page, info);
+  await page.goto('/drafts');
+  await page.getByRole('button', { name: '新しい下書き', exact: true }).click();
+  const body = page.getByLabel('Markdown本文', { exact: true });
+  await body.click();
+  await page.keyboard.type('## 作ったもの\n\nUnity で架空のゲームを作った\n');
+  await page.keyboard.type('/なおす');
+  const list = page.getByRole('listbox', { name: '入れるもの' });
+  await expect(list.getByRole('option')).toHaveText(['AI にここを直してもらうAI']);
+  await page.keyboard.press('Enter');
+  const chat = page.getByRole('region', { name: 'AI との会話' });
+  await expect(chat).toBeVisible();
+  await expect(chat.locator('.chat-msg--me').first()).toContainText(
+    '「作ったもの」の節の、次の所を',
+  );
+  await expect(chat.locator('.chat-msg--me').first()).toContainText('Unity で架空のゲームを作った');
+  // The answer comes back as a change to review, like any other chat answer.
+  if (mobile) await page.getByRole('button', { name: /^記事/ }).click();
+  await expect(page.getByRole('region', { name: 'AI が直した所' })).toBeVisible();
+  await page.getByRole('button', { name: '受け入れる', exact: true }).click();
+  await expectBody(body, /## 作ったもの\n\nUnity で 2D のアクションゲームを作りました。/);
+  await body.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/つづき');
+  await page.keyboard.press('Enter');
+  await expect(chat.locator('.chat-msg--me')).toHaveCount(2);
+  await expect(chat.locator('.chat-msg--me').nth(1)).toContainText(
+    '次に書くとよいことを 1 つだけ質問',
+  );
+  await expect(chat.locator('.chat-msg--ai').last()).toContainText('どうやって直しましたか');
+  expect(await noHorizontalScroll(page)).toBe(true);
+});

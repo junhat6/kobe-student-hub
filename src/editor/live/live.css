@@ -1,0 +1,263 @@
+/*
+ * 本文の欄：打ちながら変わる Markdown の見た目と「/」の一覧（DECISIONS 2026-12-09「書き心地」）。
+ * 記号は隠し、見出し・点・罫線・枠で見せる。文書は Markdown の文のまま。
+ */
+.editor-body-wrap {
+  position: relative;
+}
+/* サイト全体の img { display: block } が、CodeMirror が部品の前後に置く幅 0 の img にも当たり、
+   隠した記号・点・太字の所で行が折れる。本文欄の中だけ文の流れに戻す。 */
+.editor-body .cm-widgetBuffer {
+  display: inline;
+}
+/* 書いた見た目では、記事と同じ文字で書く。「Markdown を見る」の間は今までどおり等幅。 */
+.editor-body--live .cm-scroller {
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.85;
+}
+.editor-body--live .cm-content {
+  padding: 18px 20px;
+}
+.editor-body--live .cm-line.cm-live-h {
+  font-weight: 700;
+  color: var(--ink);
+}
+.editor-body--live .cm-line.cm-live-h1,
+.editor-body--live .cm-line.cm-live-h2 {
+  padding-top: 0.6em;
+  font-size: 1.4em;
+  line-height: 1.5;
+}
+.editor-body--live .cm-line.cm-live-h3 {
+  padding-top: 0.4em;
+  font-size: 1.18em;
+  line-height: 1.6;
+}
+.editor-body--live .cm-line.cm-live-h4 {
+  padding-top: 0.25em;
+  font-size: 1.05em;
+}
+/* 折り返した 2 行目も、点・四角の後ろにそろえる。 */
+.editor-body--live .cm-line.cm-live-li {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+}
+.editor-body--live .cm-live-bullet,
+.editor-body--live .cm-live-checkbox {
+  display: inline-flex;
+  justify-content: center;
+  width: 1.5em;
+  text-indent: 0;
+}
+.editor-body--live .cm-live-bullet {
+  color: var(--ink-muted);
+}
+.editor-body--live .cm-live-checkbox input {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  vertical-align: -0.125em;
+  accent-color: var(--accent-strong);
+  cursor: pointer;
+}
+.editor-body--live .cm-line.cm-live-done {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+.editor-body--live .cm-line.cm-live-quote {
+  padding-left: 0.85em;
+  border-left: 3px solid var(--line);
+  color: var(--ink-soft);
+}
+.editor-body--live .cm-live-hr {
+  display: inline-block;
+  width: 100%;
+  vertical-align: middle;
+  border-top: 1px solid var(--line);
+}
+.editor-body--live .cm-line.cm-live-fence,
+.editor-body--live .cm-line.cm-live-code {
+  padding: 0 0.85em;
+  background: var(--tint);
+  font-family: SFMono-Regular, Consolas, Menlo, monospace;
+  font-size: 14px;
+}
+.editor-body--live .cm-line.cm-live-fence {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.editor-body--live .cm-line.cm-live-fence-open {
+  border-radius: 6px 6px 0 0;
+}
+.editor-body--live .cm-line.cm-live-fence:not(.cm-live-fence-open) {
+  border-radius: 0 0 6px 6px;
+}
+.editor-body--live .cm-live-code-inline {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--tint);
+  font-family: SFMono-Regular, Consolas, Menlo, monospace;
+  font-size: 0.9em;
+}
+.editor-body--live .cm-live-strong {
+  font-weight: 700;
+}
+.editor-body--live .cm-live-syntax {
+  color: var(--ink-muted);
+}
+/* :::message・:::details の枠。開き・閉じの行は小さく薄く。 */
+.editor-body--live .cm-line.cm-live-box,
+.editor-body--live .cm-line.cm-live-box-edge {
+  padding: 0 0.85em;
+  background: var(--accent-soft);
+}
+.editor-body--live .cm-line.cm-live-box-edge {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.editor-body--live .cm-line.cm-live-image {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+/* （AIメモ：…）は本人が埋める穴。目に留まるよう地を付ける。 */
+.editor-body--live .cm-line.cm-live-memo {
+  background: #fff4e5;
+  color: #7a3d12;
+}
+.editor-body--live .cm-line.cm-live-svg-source {
+  color: var(--ink-soft);
+  font-family: SFMono-Regular, Consolas, Menlo, monospace;
+  font-size: 12px;
+}
+.editor-body--live .cm-live-figure {
+  padding: 4px 0;
+  cursor: text;
+}
+.editor-body--live .cm-live-figure .svg-figure {
+  margin: 0;
+}
+/* 空の行で「/」を薄く見せる（型：Notion）。文字は CSS に置き、読み上げと文書に入れない。 */
+.editor-body--live .cm-live-hint::before {
+  content: '「/」で見出し・表・図';
+  color: #8a96a3;
+  pointer-events: none;
+}
+/* 表：区切りの | は隠し、セルを罫線で囲む。 */
+.editor-body--live .cm-line.cm-live-table {
+  display: flex;
+  align-items: stretch;
+}
+.editor-body--live .cm-line.cm-live-table-head {
+  font-weight: 600;
+}
+.editor-body--live .cm-line.cm-live-table-head .cm-live-cell {
+  border-top-width: 1px;
+  background: var(--tint);
+}
+.editor-body--live .cm-line.cm-live-table-rule {
+  height: 0;
+  overflow: hidden;
+}
+.editor-body--live .cm-live-cell {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 2px 6px 2px 4px;
+  border-color: var(--line);
+  border-style: solid;
+  border-width: 0 1px 1px 0;
+  overflow-wrap: anywhere;
+}
+.editor-body--live .cm-live-cell:first-of-type {
+  border-left-width: 1px;
+}
+.editor-body--live .cm-live-table-add {
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.editor-body--live .cm-live-table-add:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.editor-body--live .cm-live-table-add-column {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+}
+.editor-body--live .cm-live-table-add-row {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+
+/* 「/」の一覧。 */
+.slash-menu {
+  position: absolute;
+  z-index: 30;
+  width: 288px;
+  max-width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(20 26 34 / 14%);
+}
+.slash-menu-group {
+  margin: 0;
+  padding: 6px 8px 2px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.slash-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.slash-menu-item[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.slash-menu-hint {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-family: SFMono-Regular, Consolas, Menlo, monospace;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .editor-body--live .cm-content {
+    padding: 14px;
+  }
+  .slash-menu-item {
+    min-height: 44px;
+  }
+  /* 指で押す「+」は小さくしない。 */
+  .editor-body--live .cm-live-table-add-column,
+  .editor-body--live .cm-live-table-add-row {
+    width: 40px;
+    height: 40px;
+  }
+}
+/* 書いている間は図で本文が押し流されないよう、高さを抑える（公開記事では記事の幅に合わせて出る）。 */
+.editor-body--live .cm-live-figure svg {
+  max-height: 280px;
+}

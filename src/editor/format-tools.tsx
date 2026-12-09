@@ -39,3 +39,8 @@ export const FORMAT_TOOLS: { tool: MarkdownTool; label: string; icon: React.Reac
     icon: svg(<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />),
   },
 ];
+
+/** 「/」の一覧をボタンから開く（スマホ・マウスで書く人向け。型：Notion の「+」）。 */
+export const INSERT_ICON = svg(<path d="M12 5v14M5 12h14" />);
+/** 生の Markdown を見る（打ちながら変わる見た目を外す）。M と下向きの矢印。 */
+export const MARKDOWN_ICON = svg(<path d="M3 17V7l4.5 5L12 7v10M17.5 7v10M14.5 14l3 3 3-3" />);
