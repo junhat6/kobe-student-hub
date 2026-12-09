@@ -59,6 +59,12 @@ beforeAll(async () => {
       .split(/;\s*(?:\n|$)/)
       .filter((s) => s.trim()))
       await db.prepare(sql).run();
+  // drafts.ts の UPDATE・DELETE は AI 記者の公開済みの下書きを除くため article_publications を読む（0007 の列だけ）。
+  await db
+    .prepare(
+      'CREATE TABLE article_publications (content_id TEXT PRIMARY KEY, draft_id TEXT UNIQUE)',
+    )
+    .run();
   for (const who of ['a', 'b'])
     await db
       .prepare(
