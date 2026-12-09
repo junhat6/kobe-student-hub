@@ -99,6 +99,10 @@ export default function AgentsPage() {
           </li>
           <li>プレビューで読み、自分の経験と違うところを直してから公開します。</li>
         </ol>
+        <p>
+          図は、AIや作図ツールが出した <code>&lt;svg&gt;…&lt;/svg&gt;</code>{' '}
+          を本文にそのまま貼ると、プレビューと記事で図になります。
+        </p>
       </section>
 
       <section>

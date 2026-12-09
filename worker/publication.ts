@@ -1,4 +1,5 @@
 import { validMediaIds } from '../src/shared/media';
+import { readingMinutes } from '../src/shared/svg-figure';
 import {
   liveStudentSessionSql as writerLive,
   liveStudentSessionBindings as writerBindings,
@@ -113,8 +114,9 @@ function metadata(value: unknown) {
 }
 /**
  * #307: reading time when the publish request leaves it out — about 600 characters a minute (the
- * rate the publish panel used to prefill), kept in 1..240. SQL on the same draft row, so the number
- * always matches the body the statement publishes. `d` is the private_article_drafts alias.
+ * rate the publish panel used to prefill), kept in 1..240. The Worker computes it with
+ * {@link readingMinutes} from the draft row at the published version (pasted SVG figures are not
+ * counted as text); this SQL on the same row is only the fallback. `d` is the private_article_drafts alias.
  */
 const minutesFromBody = `MIN(240,MAX(1,(length(d.body)+599)/600))`;
 
@@ -302,8 +304,8 @@ export class ArticlePublicationStore {
         )
         .first<{ content_id: string }>();
       if (existing) return { contentId: existing.content_id };
-      const title = await this.visibleDraftTitle(id, m.expectedVersion, p);
-      if (title === null) return null;
+      const draft = await this.visibleDraftTitle(id, m.expectedVersion, p);
+      if (draft === null) return null;
       const row = await this.db
         .prepare(
           `INSERT INTO article_publications(content_id,owner_account_id,draft_id,public_profile_id,source_version,summary,tags_json,audience,prerequisite,outcome,minutes,published_at_ms,media_ids_json)
@@ -319,14 +321,14 @@ export class ArticlePublicationStore {
           m.audience,
           m.prerequisite,
           m.outcome,
-          m.minutes,
+          m.minutes ?? draft.minutes,
           p.nowMs,
           m.mediaJson,
           id,
           p.accountId,
           m.expectedVersion,
           p.nowMs,
-          title,
+          draft.title,
           ...writerBindings(p),
         )
         .first<{ content_id: string }>();
@@ -348,15 +350,18 @@ export class ArticlePublicationStore {
     id: string,
     version: number,
     p: NonNullable<Awaited<ReturnType<SessionStore['storageAuthorization']>>>,
-  ): Promise<string | null> {
+  ): Promise<{ title: string; minutes: number } | null> {
     const row = await this.db
       .prepare(
-        `SELECT d.title FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=? AND d.version=? AND ${writerLive}`,
+        `SELECT d.title,d.body FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=? AND d.version=? AND ${writerLive}`,
       )
       .bind(id, p.accountId, version, ...writerBindings(p))
-      .first<{ title: unknown }>();
-    return row && typeof row.title === 'string' && hasVisibleCharacter(row.title)
-      ? row.title
+      .first<{ title: unknown; body: unknown }>();
+    return row &&
+      typeof row.title === 'string' &&
+      typeof row.body === 'string' &&
+      hasVisibleCharacter(row.title)
+      ? { title: row.title, minutes: readingMinutes(row.body) }
       : null;
   }
   /**
@@ -398,8 +403,8 @@ export class ArticlePublicationStore {
     m: NonNullable<ReturnType<typeof metadata>>,
     p: NonNullable<Awaited<ReturnType<SessionStore['storageAuthorization']>>>,
   ): Promise<{ contentId: string } | null> {
-    const title = await this.visibleDraftTitle(id, m.expectedVersion, p);
-    if (title === null) return null;
+    const draft = await this.visibleDraftTitle(id, m.expectedVersion, p);
+    if (draft === null) return null;
     const result = await this.db
       .prepare(
         `INSERT INTO article_publication_revisions(content_id,revision,source_version,title,body,summary,tags_json,audience,prerequisite,outcome,minutes,media_ids_json,published_at_ms)
@@ -414,14 +419,14 @@ export class ArticlePublicationStore {
         m.audience,
         m.prerequisite,
         m.outcome,
-        m.minutes,
+        m.minutes ?? draft.minutes,
         m.mediaJson,
         p.nowMs,
         id,
         p.accountId,
         m.expectedVersion,
         p.nowMs,
-        title,
+        draft.title,
         m.expectedPublicationVersion,
         p.nowMs,
         ...writerBindings(p),

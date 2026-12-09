@@ -10,21 +10,36 @@ import { parseEmbed } from './shared/embed';
 import remarkCjkAutolink from './shared/remark-cjk-autolink';
 import remarkZennContainers, { prepareZennContainers } from './shared/zenn-containers';
 import LinkCard from './LinkCard';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import SvgFigure from './SvgFigure';
+import { splitSvgBlocks } from './shared/svg-figure';
 import rehypeHeadingIds, { type ArticleHeading } from './shared/heading-ids';
 import './markdown-zenn.css';
 export default function MarkdownRenderer({
   body,
   privateMedia,
   onHeadings,
+  figures = true,
 }: {
   body: string;
+  /** 本文に貼った <svg> を図にする（記事）。Q&A・作品の説明は false で、今までどおり HTML を出さない。 */
+  figures?: boolean;
   privateMedia?: { fetcher: typeof fetch; scopeKey: string };
   /** 記事ページだけが渡す。h2・h3 に id を振り、目次用の一覧を描画の後に返す（#354）。 */
   onHeadings?: (headings: ArticleHeading[]) => void;
 }) {
   // プラグインは描画の途中で走るので、一覧は ref にためて effect で親へ渡す。
   const headings = useRef<ArticleHeading[]>([]);
+  // SVG の塊は目印の段落に置き換え、p で図に差し替える。目印は描画ごとの乱数つきで、本文に同じ文字を書いても図にならない。
+  const nonce = useMemo(() => Math.random().toString(36).slice(2, 10).replace(/\d/g, 'q'), []);
+  const split = useMemo(
+    () =>
+      figures
+        ? splitSvgBlocks(body, (i) => `ksvgfig${nonce}n${i}`)
+        : { markdown: body, blocks: [] as string[] },
+    [body, figures, nonce],
+  );
+  const marker = new RegExp(`^ksvgfig${nonce}n(\\d+)$`);
   useEffect(() => {
     onHeadings?.(headings.current);
   }, [body, onHeadings]);
@@ -46,6 +61,13 @@ export default function MarkdownRenderer({
       components={{
         p: ({ node, children }) => {
           const child = node?.children.length === 1 ? node.children[0] : null;
+          const figure =
+            child?.type === 'text' && split.blocks.length ? marker.exec(child.value) : null;
+          if (figure) {
+            const index = Number(figure[1]);
+            const source = split.blocks[index];
+            if (source !== undefined) return <SvgFigure source={source} index={index} />;
+          }
           // A paragraph that is only one official embed URL becomes a click-to-load frame.
           const embed =
             child?.type === 'element' && child.tagName === 'a'
@@ -94,7 +116,7 @@ export default function MarkdownRenderer({
         },
       }}
     >
-      {prepareZennContainers(body)}
+      {prepareZennContainers(split.markdown)}
     </ReactMarkdown>
   );
 }

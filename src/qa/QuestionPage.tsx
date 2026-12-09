@@ -256,7 +256,7 @@ function AnswerItem({
           />
         ) : (
           <div className="prose qa-prose">
-            <MarkdownRenderer body={answer.body} />
+            <MarkdownRenderer body={answer.body} figures={false} />
           </div>
         )}
         <div className="qa-answer-foot">
@@ -453,7 +453,7 @@ export default function QuestionPage({ id }: { id: string }) {
         )}
         <Byline author={q.author} at={q.publishedAt} label="質問" />
         <div className="prose qa-prose">
-          <MarkdownRenderer body={q.body} />
+          <MarkdownRenderer body={q.body} figures={false} />
         </div>
         <Comments
           key={`question-comments-${q.id}`}

@@ -16,6 +16,7 @@ import {
   type SearchBindings,
   type SearchKind,
 } from './search';
+import { withoutSvgBlocks } from '../src/shared/svg-figure';
 
 const EMBED_BATCH = 16;
 const REMOVE_BATCH = 100;
@@ -44,7 +45,9 @@ function embeddingText(row: TextRow): string {
   } catch {
     tags = '';
   }
-  return [row.title, row.summary, tags, row.body]
+  // 本文に貼った SVG の図はタグの文字なので、埋め込む文から除く（DECISIONS 2026-12-09）。
+  const body = typeof row.body === 'string' ? withoutSvgBlocks(row.body, '（図）') : row.body;
+  return [row.title, row.summary, tags, body]
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
     .join('\n')
     .slice(0, EMBED_CHARS);
