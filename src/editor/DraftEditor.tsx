@@ -28,8 +28,10 @@ import {
   type MarkdownFormat,
   type MarkdownTool,
 } from './markdown-format';
-import type { BodyEditorHandle } from './BodyEditor';
-import { FORMAT_TOOLS } from './format-tools';
+import type { AskAi, BodyEditorHandle } from './BodyEditor';
+import { FORMAT_TOOLS, INSERT_ICON, MARKDOWN_ICON } from './format-tools';
+import { SVG_FIGURE_MAX_BYTES } from '../shared/svg-figure';
+import { askPrompt } from './chat/ask-prompt';
 import TemplatePicker, { TopicStarter } from './TemplatePicker';
 import { rememberTopic, type WritingTemplate } from '../shared/writing-prompts';
 import { AiDraftStarter } from './AiWriting';
@@ -251,7 +253,13 @@ export default function DraftEditor({
   const bodyRef = useRef<BodyEditorHandle>(null);
   const mediaRef = useRef<MediaAttachmentsHandle>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  const svgPicker = useRef<HTMLInputElement>(null);
   const [pasteError, setPasteError] = useState('');
+  // 「Markdown を見る」。この画面を開いている間だけ保つ（端末の保存領域には書かない。下書きの中身と同じく何も残さない）。
+  const [rawMarkdown, setRawMarkdown] = useState(false);
+  const toggleRaw = () => setRawMarkdown((now) => !now);
+  // 「/AI に…」で左の会話へ送る頼み。id で同じ頼みを 2 回送らない。
+  const [chatRequest, setChatRequest] = useState<{ id: number; prompt: string } | null>(null);
   useEffect(() => setPasteError(''), [draft?.id]);
   const currentText = useRef(text);
   currentText.current = text;
@@ -951,6 +959,37 @@ export default function DraftEditor({
     })();
     return true;
   }
+  /**
+   * 「/SVG の図」：選んだ .svg の文を、カーソルの所に図の塊として入れる（公開記事と同じ上限）。
+   * 中身は送らず、この端末で読むだけ。図の安全な描き方は表示の側（SvgFigure）が受け持つ。
+   */
+  async function insertSvgFile(file: File) {
+    setPasteError('');
+    if (file.size > SVG_FIGURE_MAX_BYTES) {
+      setPasteError(`SVG の図は 1 つ ${SVG_FIGURE_MAX_BYTES / 1024}KB までです。`);
+      return;
+    }
+    const source = (await file.text()).replace(/\r\n?/g, '\n').trim();
+    if (!/^(?:<\?xml[\s\S]*?\?>\s*)?(?:<!doctype\s+svg[^>]*>\s*)?<svg[\s>]/i.test(source)) {
+      setPasteError('SVG のファイルを選んでください。');
+      return;
+    }
+    const field = bodyRef.current;
+    const value = field?.text() ?? null;
+    const selection = field?.selection() ?? null;
+    if (!field || value === null || editingLocked || preview) return;
+    const at = selection?.start ?? value.length;
+    const inserted = insertOwnLine(value, at, selection?.end ?? at, source);
+    cancelAutosave();
+    pendingFormat.current = inserted;
+    setText((t) => ({ ...t, body: inserted.body }));
+  }
+  /** 「/AI に…」：会話の欄を開いて、頼みを送る。スマホと記事の全画面では会話の欄を見せる。 */
+  function askAi(request: AskAi) {
+    setChatOpen(true);
+    setChatView('both');
+    setChatRequest((now) => ({ id: (now?.id ?? 0) + 1, prompt: askPrompt(request) }));
+  }
   // The title wraps and grows with its lines, like Zenn・note, so a long title can be reread
   // whole on a phone instead of being cut at the right edge (#281).
   const titleValue = text.title;
@@ -1051,6 +1090,7 @@ export default function DraftEditor({
               onTurns={onChatTurns}
               expanded={chatView === 'chat'}
               onToggleExpand={() => setChatView((v) => (v === 'chat' ? 'both' : 'chat'))}
+              request={chatRequest}
             />
           </>
         )}
@@ -1485,6 +1525,27 @@ export default function DraftEditor({
                           {icon}
                         </Button>
                       ))}
+                      <Button
+                        className="editor-format-insert"
+                        aria-label="ブロックを入れる"
+                        title="ブロックを入れる（/）"
+                        disabled={editingLocked || composing}
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={() => bodyRef.current?.openSlash()}
+                      >
+                        {INSERT_ICON}
+                      </Button>
+                      <Button
+                        className="editor-format-raw"
+                        aria-label="Markdown を見る"
+                        title="Markdown を見る"
+                        aria-pressed={rawMarkdown}
+                        disabled={composing}
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={toggleRaw}
+                      >
+                        {MARKDOWN_ICON}
+                      </Button>
                       {/* The ordinary page names the body 「Markdown本文」 already, so the hint
                           appears only while a conversion blocks the buttons (原則1). */}
                       {(composing || !ordinary) && (
@@ -1524,6 +1585,10 @@ export default function DraftEditor({
                         onFiles={pasteFiles}
                         onBold={() => format('bold')}
                         onPickImage={() => imagePicker.current?.click()}
+                        onPickSvg={() => svgPicker.current?.click()}
+                        onAskAi={ordinary && writable ? askAi : undefined}
+                        raw={rawMarkdown}
+                        onToggleRaw={toggleRaw}
                         onChange={(body) => {
                           cancelAutosave();
                           pendingFormat.current = null;
@@ -1546,6 +1611,19 @@ export default function DraftEditor({
                         if (!files.length) return;
                         const at = bodyRef.current?.selection()?.start ?? text.body.length;
                         pasteFiles(files, at);
+                      }}
+                    />
+                    <input
+                      ref={svgPicker}
+                      type="file"
+                      accept=".svg,image/svg+xml"
+                      hidden
+                      aria-hidden="true"
+                      tabIndex={-1}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) void insertSvgFile(file);
                       }}
                     />
                     {pasteError && (

@@ -25,7 +25,7 @@ test('opening a stored draft and leaving it untouched changes neither the text n
   await page.goto('/');
   await expect(page.getByRole('button', { name: '新しい下書き', exact: true })).toBeVisible();
   const raw =
-    '## 手順\r\n\r\n（写真：完成した画面）\r\n\r\nhttps://www.youtube.com/watch?v=AbCdEf12345\r\n\r\n（AIメモ：ここは本人の言葉で）\r\n- 項目\r\n\t末尾  ';
+    '## 手順\r\n\r\n（写真：完成した画面）\r\n\r\nhttps://www.youtube.com/watch?v=AbCdEf12345\r\n\r\n（AIメモ：ここは本人の言葉で）\r\n- 項目\r\n\t末尾  \r\n\r\n| 道具 | 使い方 |\r\n| --- | :-: |\r\n| a \\| b | |\r\n\r\n:::message\r\n枠\r\n:::\r\n\r\n<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\r\n# 見出し\r\n1. 一\r\n> 引用\r\n---\r\n';
   const title = 'CM6開閉の架空下書き';
   const created = await page.evaluate(
     async ({ csrf, raw, title }) => {
@@ -70,9 +70,10 @@ test('Enter continues list, numbered and quote items and an empty item ends the 
   await page.keyboard.type('みかん');
   await page.keyboard.press('Enter');
   await expectBody(body(page), '- りんご\n- みかん\n- ');
-  // Enter on the empty item removes its marker instead of adding another one.
+  // Enter on the empty item removes its marker instead of adding another one, and leaves a blank
+  // line so the next paragraph is not read as part of the last item (DECISIONS 2026-12-09 書き心地).
   await page.keyboard.press('Enter');
-  await expectBody(body(page), '- りんご\n- みかん\n');
+  await expectBody(body(page), '- りんご\n- みかん\n\n');
   await page.keyboard.type('1. 一つ目');
   await page.keyboard.press('Enter');
   await page.keyboard.type('二つ目');
@@ -81,7 +82,7 @@ test('Enter continues list, numbered and quote items and an empty item ends the 
   await page.keyboard.type('> 引用');
   await page.keyboard.press('Enter');
   await page.keyboard.type('続き');
-  await expectBody(body(page), '- りんご\n- みかん\n1. 一つ目\n2. 二つ目\n> 引用\n> 続き');
+  await expectBody(body(page), '- りんご\n- みかん\n\n1. 一つ目\n2. 二つ目\n\n> 引用\n> 続き');
   await expect(save(page)).toBeEnabled();
 });
 
@@ -178,34 +179,34 @@ test('「/」 at a line start offers Markdown notations; a slash elsewhere and p
   page,
 }) => {
   await fresh(page);
-  const menu = page.locator('.cm-tooltip.slash-menu');
+  const menu = page.getByRole('listbox', { name: '入れるもの' });
   await page.keyboard.type('/');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('option')).toHaveCount(13);
+  // The AI items appear only where the chat is available (the ordinary page); here 15 remain.
+  await expect(menu.getByRole('option')).toHaveCount(15);
   // Romaji and English narrow the list as well as the Japanese names.
   await page.keyboard.type('hyou');
   await expect(menu.getByRole('option')).toHaveText(['表| |']);
   await page.keyboard.press('Enter');
-  await expectBody(body(page), '| 項目 | 内容 |\n| --- | --- |\n| | |');
-  // The full-width slash an IME types works too; the cursor lands inside the notation.
+  await expectBody(body(page), '|  |  |\n| --- | --- |\n|  |  |\n|  |  |\n');
+  // The full-width slash an IME types works too; the cursor lands inside the block.
   await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.press('Enter');
   await page.keyboard.insertText('／');
   await page.keyboard.type('コード');
   await expect(menu.getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
-  await page.keyboard.type('ts');
-  await expectBody(body(page), /\n```ts\n\n```$/);
-  // Mid-line slashes and paths never open it, and Enter still ends the line.
+  await page.keyboard.type('const a = 1;');
+  await expectBody(body(page), /\n```\nconst a = 1;\n```$/);
+  // Mid-word slashes and paths never open it, and Enter still ends the line.
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('a/b /usr/bin');
   await expect(menu).toBeHidden();
   await page.keyboard.press('Enter');
-  await page.keyboard.type('/usr/bin');
+  await page.keyboard.type('https://example.com/x');
   await expect(menu).toBeHidden();
   await page.keyboard.press('Enter');
-  await expectBody(body(page), /\na\/b \/usr\/bin\n\/usr\/bin\n$/);
+  await expectBody(body(page), /\na\/b \/usr\/bin\nhttps:\/\/example\.com\/x\n$/);
   // Escape closes the menu and keeps the typed slash.
   await page.keyboard.type('/');
   await expect(menu).toBeVisible();

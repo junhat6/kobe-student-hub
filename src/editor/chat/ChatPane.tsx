@@ -49,6 +49,7 @@ export default function ChatPane({
   onTurns,
   expanded,
   onToggleExpand,
+  request = null,
 }: {
   client: ChatClient;
   draftId: string | null;
@@ -62,6 +63,8 @@ export default function ChatPane({
   onTurns?: (turns: ChatTurn[]) => void;
   expanded: boolean;
   onToggleExpand: () => void;
+  /** 本文の「/AI に…」からの頼み。手が空いたら、今の道の続きとして 1 回だけ送る。 */
+  request?: { id: number; prompt: string } | null;
 }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [leaf, setLeaf] = useState<string | null>(null);
@@ -142,6 +145,14 @@ export default function ChatPane({
     }
   }
   const last = path[path.length - 1] ?? null;
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!request || request.id <= handled.current || busy || loading) return;
+    handled.current = request.id;
+    void send(request.prompt, last?.id ?? null, false);
+    // send は描画ごとに作り直すので、頼み・手の空き・道の先だけで決める。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, busy, loading, last?.id]);
   const siblingsOf = (turn: ChatTurn) => turns.filter((t) => t.parentId === turn.parentId);
 
   return (
