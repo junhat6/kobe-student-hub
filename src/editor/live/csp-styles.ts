@@ -53,7 +53,13 @@ function mirror(root: DocumentOrShadowRoot, modules: StyleModule | readonly Styl
       changed = true;
     } else j = index + 1;
   }
-  if (changed) entry.sheet.replaceSync(entry.modules.map((m) => m.getRules()).join('\n'));
+  // style-mod は <style> を head の先頭に置き、サイトの CSS が同じ強さなら勝つようにしている。adopt した stylesheet は
+  // 文書の stylesheet より後に並ぶので、そのままでは CodeMirror の規則が勝つ（本文が等幅になった）。cascade layer に
+  // 入れて、layer の外にあるサイトの CSS が常に勝つようにする。
+  if (changed)
+    entry.sheet.replaceSync(
+      `@layer codemirror {\n${entry.modules.map((m) => m.getRules()).join('\n')}\n}`,
+    );
 }
 
 let installed = false;

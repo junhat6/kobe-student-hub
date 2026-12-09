@@ -256,6 +256,10 @@ test('under the production CSP (style-src self), CodeMirror keeps its base style
   expect(await page.locator('.cm-editor').evaluate((el) => getComputedStyle(el).display)).toBe(
     'flex',
   );
+  // サイトの CSS は CodeMirror の規則より勝つ（書いた見た目は記事と同じ文字。等幅にならない）。
+  expect(
+    await page.locator('.cm-scroller').evaluate((el) => getComputedStyle(el).fontFamily),
+  ).not.toMatch(/monospace/);
   await page.keyboard.type('/hyou');
   await page.keyboard.press('Enter');
   await page.keyboard.type('XY');
