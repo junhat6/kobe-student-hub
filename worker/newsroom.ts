@@ -3,6 +3,7 @@ import {
   AI_DAILY_PUBLICATIONS,
   aiContentProblems,
   aiFirstPublish,
+  publicFieldTexts,
   aiPublicationFields,
   describeContentProblems,
   readAiDraftState,
@@ -247,7 +248,7 @@ export class NewsroomStore {
     if (state.version !== fields.expectedVersion)
       return { status: 409, code: 'version_conflict' } as const;
     if (state.today >= AI_DAILY_PUBLICATIONS) return { status: 429, code: 'daily_limit' } as const;
-    const problems = aiContentProblems(state.title, state.body);
+    const problems = aiContentProblems(state.title, state.body, publicFieldTexts(fields));
     if (problems.length)
       return {
         status: 422,

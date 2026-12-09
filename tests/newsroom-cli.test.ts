@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error plain ESM script without type declarations
-import { parseArgs, parseTags, splitTitle, summaryFrom } from '../scripts/newsroom.mjs';
+import {
+  allowedOrigin,
+  parseArgs,
+  parseTags,
+  splitTitle,
+  summaryFrom,
+  // @ts-expect-error plain ESM script without type declarations
+} from '../scripts/newsroom.mjs';
 
 describe('scripts/newsroom.mjs (Hub の AI 記者の道具)', () => {
   it('reads the command and --name value pairs, and refuses a flag without a value', () => {
@@ -27,6 +33,15 @@ describe('scripts/newsroom.mjs (Hub の AI 記者の道具)', () => {
     ).toBe('最初の 段落 と リンク。');
     expect(Array.from(summaryFrom('あ'.repeat(300))!).length).toBe(120);
     expect(summaryFrom('## だけ')).toBeNull();
+  });
+  it('sends the key only to production or a local dev server', () => {
+    expect(allowedOrigin('https://hub.junhat6.com')).toBe(true);
+    expect(allowedOrigin('http://localhost:8787')).toBe(true);
+    expect(allowedOrigin('http://127.0.0.1:8787')).toBe(true);
+    expect(allowedOrigin('https://evil.example')).toBe(false);
+    expect(allowedOrigin('http://hub.junhat6.com')).toBe(false);
+    expect(allowedOrigin('https://hub.junhat6.com.evil.example')).toBe(false);
+    expect(allowedOrigin('http://localhost.evil.example')).toBe(false);
   });
   it('splits tags on commas, trimmed and without duplicates', () => {
     expect(parseTags(' AI, ハブ ,AI,,')).toEqual(['AI', 'ハブ']);

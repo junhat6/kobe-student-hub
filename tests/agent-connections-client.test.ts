@@ -54,7 +54,7 @@ describe('agent connections client — on the bounded transport', () => {
     expect(new Headers(initOf(f, 1).headers).get('Authorization')).toBe('Bearer csrf.' + csrf);
     expect(initOf(f, 1).body).toBeUndefined();
     expect(new Headers(initOf(f, 2).headers).get('Authorization')).toBe('Bearer csrf.' + csrf);
-    expect(JSON.parse(String(initOf(f, 2).body))).toEqual({ decision: 'allow' });
+    expect(JSON.parse(String(initOf(f, 2).body))).toEqual({ decision: 'allow', canPublish: true });
   });
 
   it('reads attached projects (#285), drops malformed rows, and removes one with the CSRF proof', async () => {

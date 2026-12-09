@@ -17,6 +17,7 @@ import type { ProjectDraft, ProjectFields } from '../../src/project-types';
 import {
   aiContentProblems,
   aiFirstPublish,
+  publicFieldTexts,
   linkAiDraftProject,
   readAiDraftState,
   AI_DAILY_PUBLICATIONS,
@@ -337,6 +338,7 @@ export class AgentConnectionStore {
     proof: SessionStorageProof,
     requestId: unknown,
     allow: boolean,
+    canPublish = false,
   ): Promise<
     | { redirectUri: string; state: string | null; code: string | null }
     | 'too_many_connections'
@@ -364,13 +366,14 @@ export class AgentConnectionStore {
       const results = await this.db.batch([
         this.db
           .prepare(
-            `INSERT INTO agent_grants(id,account_id,account_epoch,client_id,client_name,created_at_ms,last_used_at_ms,expires_at_ms,can_publish) SELECT ?,a.id,a.session_epoch,c.client_id,c.client_name,?,?,?,1 FROM private_accounts a JOIN agent_oauth_clients c ON c.client_id=? WHERE a.id=? AND a.status='active' AND ${liveSessionSql} AND (SELECT count(*) FROM agent_grants x WHERE x.account_id=a.id AND x.revoked_at_ms IS NULL AND x.expires_at_ms>?)<? RETURNING id`,
+            `INSERT INTO agent_grants(id,account_id,account_epoch,client_id,client_name,created_at_ms,last_used_at_ms,expires_at_ms,can_publish) SELECT ?,a.id,a.session_epoch,c.client_id,c.client_name,?,?,?,? FROM private_accounts a JOIN agent_oauth_clients c ON c.client_id=? WHERE a.id=? AND a.status='active' AND ${liveSessionSql} AND (SELECT count(*) FROM agent_grants x WHERE x.account_id=a.id AND x.revoked_at_ms IS NULL AND x.expires_at_ms>?)<? RETURNING id`,
           )
           .bind(
             grantId,
             now,
             now,
             now + GRANT_TTL_MS,
+            canPublish ? 1 : 0,
             used.client_id,
             proof.accountId,
             ...liveSessionBindings(proof),
@@ -874,7 +877,7 @@ export class AgentConnectionStore {
         return { ok: false, reason: 'version_conflict' };
       if (!state.profile) return { ok: false, reason: 'no_profile' };
       if (state.today >= AI_DAILY_PUBLICATIONS) return { ok: false, reason: 'daily_limit' };
-      const problems = aiContentProblems(state.title, state.body);
+      const problems = aiContentProblems(state.title, state.body, publicFieldTexts(fields));
       if (problems.length) return { ok: false, reason: 'content', problems };
       const guard: AiActorGuard = {
         sql: `${liveAccess} AND ${periodSql} AND EXISTS(SELECT 1 FROM agent_grants publish_grant WHERE publish_grant.id=? AND publish_grant.account_id=? AND publish_grant.can_publish=1)`,

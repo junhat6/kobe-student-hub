@@ -18,6 +18,9 @@ CREATE INDEX IF NOT EXISTS ai_article_publications_account ON ai_article_publica
 -- @statement
 CREATE TRIGGER IF NOT EXISTS ai_article_publications_immutable BEFORE UPDATE ON ai_article_publications BEGIN SELECT RAISE(ABORT,'immutable ai publication'); END;
 -- @statement
+-- 0049 と同じ：REPLACE が衝突行を暗黙に消して上書きする抜け道を、行の削除より前に断る。
+CREATE TRIGGER IF NOT EXISTS ai_article_publications_no_replace BEFORE INSERT ON ai_article_publications WHEN EXISTS(SELECT 1 FROM ai_article_publications WHERE content_id=NEW.content_id) BEGIN SELECT RAISE(ABORT,'immutable ai publication'); END;
+-- @statement
 -- Hub の AI 記者：運営の AI が書く記事の名義。学校 Google のログインを持たない（google_subject は Google の数字の subject と重ならない形、
 -- メールは空）。書き込みは /api/newsroom の鍵（Worker secret NEWSROOM_KEY_SHA256）だけが、この1アカウントに対して行う。
 INSERT INTO private_accounts(id,google_subject,email,status,session_epoch,created_at_ms) VALUES('hub-ai-newsroom','service:hub-ai-newsroom','','active',0,1796774400000) ON CONFLICT DO NOTHING;

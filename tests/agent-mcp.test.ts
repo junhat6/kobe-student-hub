@@ -72,7 +72,7 @@ async function startAuthorization(
   const r = await http('/api/oauth/authorize?' + q);
   return { r: r!, verifier };
 }
-async function connect(who = 'a') {
+async function connect(who = 'a', canPublish = true) {
   const clientId = await registerClient();
   const { r, verifier } = await startAuthorization(clientId);
   expect(r.status).toBe(302);
@@ -90,7 +90,8 @@ async function connect(who = 'a') {
   const decided = await http('/api/private/agent-connections/requests/' + requestId, {
     method: 'POST',
     headers: browser(users[who], true),
-    body: JSON.stringify({ decision: 'allow' }),
+    // The current consent screen sends canPublish: true; an older open tab sends only the decision.
+    body: JSON.stringify(canPublish ? { decision: 'allow', canPublish } : { decision: 'allow' }),
   });
   const redirectTo = new URL(JSON.parse(decided!.body).redirectTo);
   expect(redirectTo.searchParams.get('state')).toBe('st-1');
@@ -1128,6 +1129,26 @@ describe('publish_draft (owner decision 2026-12-09): the agent publishes the sav
     expect(
       await call({ action: 'aiPublic', input: [r.structuredContent!.articleId] }),
     ).toMatchObject({ [r.structuredContent!.articleId]: 'generated' });
+  });
+
+  it('gives no publishing to a connection allowed from the older consent screen', async () => {
+    const c = await connect('o', false);
+    const d = await draftOf(c.access_token, '古い画面で許可', '本文');
+    const r = await tool(c.access_token, 'publish_draft', publishArgs(d.id, d.version));
+    expect(r.content[0].text).toContain('公開を許可していません');
+  });
+
+  it('refuses secret-looking text in the summary and tags too', async () => {
+    const c = await connect('o');
+    const d = await draftOf(c.access_token, '概要に秘密', '本文');
+    const secret = 'ghp_' + 'E'.repeat(36);
+    const r = await tool(
+      c.access_token,
+      'publish_draft',
+      publishArgs(d.id, d.version, { summary: '鍵 ' + secret }),
+    );
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r)).not.toContain(secret);
   });
 
   it('refuses a connection allowed before the consent screen said it can publish', async () => {

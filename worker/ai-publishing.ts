@@ -35,10 +35,15 @@ export type AiContentProblem =
   | { kind: 'blank_title' };
 
 /** 人が読まずに公開されるので、アプリでは注意だけの形も止める。中身（秘密の値）は返さない。 */
-export function aiContentProblems(title: string, body: string): AiContentProblem[] {
+export function aiContentProblems(
+  title: string,
+  body: string,
+  publicFields: readonly string[] = [],
+): AiContentProblem[] {
   const problems: AiContentProblem[] = [];
   if (!hasVisibleCharacter(title)) problems.push({ kind: 'blank_title' });
-  const findings = scanDraft(title, body);
+  // 概要・タグ・読み手なども公開ページと一覧に出るので、本文の後ろに続けて同じ検査に通す。
+  const findings = scanDraft(title, [body, ...publicFields].join('\n'));
   if (findings.length) problems.push({ kind: 'secret', detail: describeFindings(findings) });
   if (findAiMemos(body).length) problems.push({ kind: 'ai_memo' });
   if (findPhotoMarkers(body).length) problems.push({ kind: 'photo_marker' });
@@ -80,6 +85,14 @@ export function aiPublicationFields(input: {
   return metadata(value);
 }
 export type AiPublicationFields = NonNullable<ReturnType<typeof aiPublicationFields>>;
+/** 公開ページに出る項目の文字（秘密の検査に渡す）。 */
+export const publicFieldTexts = (f: AiPublicationFields): string[] => [
+  f.summary,
+  ...(JSON.parse(f.tagsJson) as string[]),
+  f.audience,
+  f.prerequisite,
+  f.outcome,
+];
 
 export type AiDraftState = {
   title: string;

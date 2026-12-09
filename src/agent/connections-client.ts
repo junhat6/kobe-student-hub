@@ -185,7 +185,8 @@ export function createAgentConnectionsClient(csrfToken: string, fetcher: typeof 
       if (!requestId.test(id)) return 'unavailable';
       const result = await call(BASE + '/requests/' + id, fetcher, {
         method: 'POST',
-        body: { decision },
+        // The consent screen states that the agent can publish (2026-12-09); the server records it.
+        body: decision === 'allow' ? { decision, canPublish: true } : { decision },
         csrf: csrfToken,
       });
       if (!('value' in result)) return result.failure === 'conflict' ? 'too-many' : 'unavailable';

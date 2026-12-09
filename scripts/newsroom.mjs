@@ -31,6 +31,20 @@ const fail = (message, code = 1) => {
   process.exit(code);
 };
 
+export function allowedOrigin(origin) {
+  if (origin === DEFAULT_ORIGIN) return true;
+  try {
+    const url = new URL(origin);
+    return (
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(url.hostname) &&
+      url.origin === origin
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   const options = {};
@@ -151,7 +165,8 @@ function setupKey() {
   if (process.platform !== 'darwin') fail('setup-key は macOS のキーチェーンを使います', 2);
   const key = 'ksh_nr_' + randomBytes(32).toString('base64url');
   const hash = createHash('sha256').update(key).digest('hex');
-  // 本番の secret を先に入れ替え、通ったらキーチェーンを上書きする（途中で失敗しても古い組が残る）。
+  // 本番の secret を先に入れ替え、通ったらキーチェーンを上書きする。secret put が失敗すれば古い組のまま。
+  // secret put の後でキーチェーンへの保存が失敗したときは、古い鍵はもう通らないので setup-key をやり直す。
   const config = spawnSync('node', ['scripts/production-wrangler.mjs'], { encoding: 'utf8' });
   if (config.status !== 0)
     fail('本番の wrangler 設定を作れません（~/.config/kobe-student-hub/production.json）', 3);
@@ -201,6 +216,9 @@ async function main() {
     /\/$/,
     '',
   );
+  // 鍵は公開の権限そのものなので、本番か手元の開発サーバーにしか送らない。
+  if (!allowedOrigin(origin))
+    fail(`宛先は ${DEFAULT_ORIGIN} か http://localhost / 127.0.0.1 だけです`, 2);
   const key = readKey();
   if (!key)
     fail(

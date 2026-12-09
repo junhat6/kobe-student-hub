@@ -1980,15 +1980,25 @@ export function createAgentHandler(
     if (!/^application\/json\b/i.test(request.headers.get('Content-Type') ?? ''))
       return privateJson({ error: 'invalid_request' }, 415);
     let decision: unknown;
+    let canPublish: unknown;
     try {
-      decision = (JSON.parse((await readText(request, 1024)) ?? '') as { decision?: unknown })
-        .decision;
+      ({ decision, canPublish } = JSON.parse((await readText(request, 1024)) ?? '') as {
+        decision?: unknown;
+        canPublish?: unknown;
+      });
     } catch {
       return privateJson({ error: 'invalid_request' }, 400);
     }
     if (decision !== 'allow' && decision !== 'deny')
       return privateJson({ error: 'invalid_request' }, 400);
-    const result = await store.decideRequest(proof, requestId, decision === 'allow');
+    // Only the consent screen that says the agent can publish sends canPublish: true (2026-12-09).
+    // A tab opened on the older screen sends nothing, and that connection cannot publish.
+    const result = await store.decideRequest(
+      proof,
+      requestId,
+      decision === 'allow',
+      canPublish === true,
+    );
     if (result === 'too_many_connections')
       return privateJson({ error: 'too_many_connections' }, 409);
     if (!result) return privateJson({ error: 'request_unavailable' }, 404);
