@@ -533,7 +533,11 @@ function sanitizeChildren(
  * 参照（use の href、marker-start/end・clip-path の url(#id)）を展開したときに描く量（重さ）。
  * 同じ要素は覚えておき、輪になった参照は上限を超えた扱いにする。
  */
-function renderedSize(children: SvgChild[]): number {
+function renderedSize(
+  children: SvgChild[],
+  rootDash: string | undefined,
+  viewSize: number,
+): number {
   const byId = new Map<string, SvgElement>();
   const index = (list: SvgChild[]) => {
     for (const c of list) {
@@ -543,7 +547,8 @@ function renderedSize(children: SvgChild[]): number {
     }
   };
   index(children);
-  const memo = new Map<SvgElement, number>();
+  // 点線は継承する（use で描く中身は use の側から受け継ぐ）ので、受け継いだ周期ごとに覚える。
+  const memo = new Map<SvgElement, Map<number, number>>();
   const busy = new Set<SvgElement>();
   const refs = (el: SvgElement) => {
     const out: string[] = [];
@@ -552,25 +557,84 @@ function renderedSize(children: SvgChild[]): number {
       for (const m of (el.props[prop] ?? '').matchAll(/url\(#([\w.-]+)\)/g)) out.push(m[1]);
     return out;
   };
-  const size = (el: SvgElement): number => {
-    const known = memo.get(el);
+  const size = (el: SvgElement, inheritedPeriod: number): number => {
+    const period = el.props.strokeDasharray
+      ? dashPeriod(el.props.strokeDasharray)
+      : inheritedPeriod;
+    const known = memo.get(el)?.get(period);
     if (known !== undefined) return known;
     if (busy.has(el)) return Infinity;
     busy.add(el);
     let total = 1 + Math.ceil(((el.props.d ?? '').length + (el.props.points ?? '').length) / 32);
-    for (const c of el.children) total += typeof c === 'string' ? Math.ceil(c.length / 8) : size(c);
+    // 塗り・線にグラデーションを使う要素や半透明の要素は、描く手間が大きい。
+    if (/url\(/.test((el.props.fill ?? '') + (el.props.stroke ?? '')) || el.props.opacity)
+      total += 3;
+    // 点線：線分の数の上限（長さの上限 ÷ 周期）を 8 本で 1 と数える。周期が極端に細かい点線や、
+    // 座標を大きくした長い点線は、それだけで描画が止まるため（独立検証で再現）。
+    if (period > 0) total += Math.ceil(lengthBound(el, viewSize) / period / 8);
+    for (const c of el.children)
+      total += typeof c === 'string' ? Math.ceil(c.length / 8) : size(c, period);
     for (const id of refs(el)) {
       const target = byId.get(id);
-      if (target) total += size(target);
+      if (target) total += size(target, el.tag === 'use' ? period : 0);
     }
     total = Math.min(total, SVG_FIGURE_MAX_RENDERED + 1);
     busy.delete(el);
-    memo.set(el, total);
+    if (!memo.has(el)) memo.set(el, new Map());
+    memo.get(el)!.set(period, total);
     return total;
   };
+  const rootPeriod = rootDash ? dashPeriod(rootDash) : 0;
   let total = 0;
-  for (const c of children) if (typeof c !== 'string') total += size(c);
+  for (const c of children) {
+    if (typeof c !== 'string') total += size(c, rootPeriod);
+    if (total > SVG_FIGURE_MAX_RENDERED) break;
+  }
   return total;
+}
+
+/** 点線の 1 周期の長さ（値の絶対値の合計）。none・0 は点線なしで 0。読めない値は極端に細かい扱い。 */
+function dashPeriod(value: string): number {
+  if (/^\s*none\s*$/i.test(value)) return 0;
+  const numbers = value.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? [];
+  const sum = numbers.reduce((acc, n) => acc + Math.abs(Number(n)), 0);
+  if (!numbers.length || !(sum > 0)) return 0;
+  return Number.isFinite(sum) ? sum : 1e-9;
+}
+
+const GEOMETRY = [
+  'd',
+  'points',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'width',
+  'height',
+  'r',
+  'rx',
+  'ry',
+];
+/**
+ * 要素の線の長さの上限：形の数の絶対値の合計の 4 倍（% や単位つきの数は大きめに見積もる）。
+ * 文字の輪郭は font-size × 文字数 × 8。多めに見積もる向きにしてある。
+ */
+function lengthBound(el: SvgElement, viewSize: number): number {
+  let sum = 0;
+  for (const name of GEOMETRY) {
+    const value = el.props[name];
+    if (!value) continue;
+    for (const m of value.matchAll(/(-?\d*\.?\d+(?:e[-+]?\d+)?)(%|[a-z]+)?/gi)) {
+      const n = Math.abs(Number(m[1]));
+      sum += m[2] ? n * Math.max(96, viewSize / 100) : n;
+    }
+  }
+  const chars = el.children.reduce((acc, c) => acc + (typeof c === 'string' ? c.length : 0), 0);
+  const fontSize = Number(/[\d.]+/.exec(el.props.fontSize ?? '')?.[0] ?? 16) || 16;
+  const bound = sum * 4 + chars * fontSize * 8;
+  return Number.isFinite(bound) ? bound : Infinity;
 }
 
 const pixels = (value: string | undefined) => {
@@ -609,7 +673,6 @@ export function parseSvgFigure(source: string, idPrefix = SVG_ID_PREFIX): SvgFig
         ? `0 0 ${width} ${height}`
         : null;
   const children = sanitizeChildren(svg, ids, new Set(), false);
-  if (renderedSize(children) > SVG_FIGURE_MAX_RENDERED) return { ok: false, reason: 'too_complex' };
   const title = children.find((c): c is SvgElement => typeof c !== 'string' && c.tag === 'title');
   const label = title ? textOf(title.children).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const {
@@ -623,6 +686,16 @@ export function parseSvgFigure(source: string, idPrefix = SVG_ID_PREFIX): SvgFig
     id: _id,
     ...rest
   } = props;
+  const viewSize = viewBox
+    ? Math.max(
+        ...viewBox
+          .split(/[\s,]+/)
+          .slice(2)
+          .map((n) => Math.abs(Number(n)) || 0),
+      )
+    : Math.max(width ?? 0, height ?? 0, 300);
+  if (renderedSize(children, rest.strokeDasharray, viewSize) > SVG_FIGURE_MAX_RENDERED)
+    return { ok: false, reason: 'too_complex' };
   return {
     ok: true,
     props: rest,

@@ -201,10 +201,38 @@ it('weighs long paths and text, so a heavy element cannot be stamped out hundred
     ).join('');
     const svg = `<svg viewBox="0 0 10 10"><defs>${heavy}${levels}</defs>${'<use href="#g3"/>'.repeat(4)}</svg>`;
     expect(parseSvgFigure(svg)).toEqual({ ok: false, reason: 'too_complex' });
-    // 同じ重い要素を 1 つだけ描くのは通る。
-    expect(parseSvgFigure(`<svg viewBox="0 0 10 10">${heavy}</svg>`).ok).toBe(true);
+    // 同じ重い要素を 1 つだけ描くのは通る（極端に細かい点線は外して）。
+    const single = heavy.replace(' stroke-dasharray="0.001"', '');
+    expect(parseSvgFigure(`<svg viewBox="0 0 10 10">${single}</svg>`).ok).toBe(true);
   }
   // 参照を使わない、上限いっぱいの図は描く。
   const full = `<svg viewBox="0 0 10 10"><path d="M0 0 ${'L1 1 '.repeat(12000)}"/></svg>`;
   expect(parseSvgFigure(full).ok).toBe(true);
+});
+
+it('counts dash segments, so very fine or very long dashed lines do not stall drawing', () => {
+  const line = (dash: string, x2 = '10') =>
+    `<line x2="${x2}" y2="${x2}" stroke="#000" stroke-width="0.3" stroke-dasharray="${dash}"/>`;
+  const svg = (inner: string, view = '0 0 10 10') => `<svg viewBox="${view}">${inner}</svg>`;
+  expect(parseSvgFigure(svg(line('0.00002'))).ok).toBe(false);
+  expect(parseSvgFigure(svg(line('0.00002').repeat(50))).ok).toBe(false);
+  expect(parseSvgFigure(svg(line('0.5', '100000').repeat(20), '0 0 100000 100000')).ok).toBe(false);
+  // 点線は g からも use からも受け継ぐ。
+  const plain = '<line id="l" x2="10" y2="10" stroke="#000"/>';
+  expect(
+    parseSvgFigure(svg(`<defs>${plain}</defs><g stroke-dasharray="0.0001"><use href="#l"/></g>`))
+      .ok,
+  ).toBe(false);
+  expect(parseSvgFigure(svg(`<g stroke-dasharray="0.0001">${plain}</g>`)).ok).toBe(false);
+  // 安い要素でも、グラデーション・半透明を use で何千回も描かせると重い。
+  const levels = Array.from(
+    { length: 3 },
+    (_, i) => `<g id="g${i + 1}">${`<use href="#${i ? 'g' + i : 'r'}"/>`.repeat(10)}</g>`,
+  ).join('');
+  const glow = `<svg viewBox="0 0 10 10"><defs><radialGradient id="rg"><stop offset="0" stop-color="#fff" stop-opacity="0.5"/></radialGradient><rect id="r" width="10" height="10" fill="url(#rg)" opacity="0.5"/>${levels}</defs>${'<use href="#g3"/>'.repeat(5)}</svg>`;
+  expect(parseSvgFigure(glow).ok).toBe(false);
+  // ふつうの点線の矢印（説明図）は描く。
+  expect(parseSvgFigure(FLOW_FIGURE).ok).toBe(true);
+  expect(parseSvgFigure(BRANCH_FIGURE).ok).toBe(true);
+  expect(parseSvgFigure(svg(line('8 4', '1900').repeat(40), '0 0 1920 1080')).ok).toBe(true);
 });
