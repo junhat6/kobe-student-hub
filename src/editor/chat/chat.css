@@ -514,7 +514,7 @@
     height: calc(100dvh - 190px);
     min-height: 380px;
   }
-  .chat-head .chat-icon-button {
+  .chat-head .chat-icon-button.chat-expand {
     display: none;
   }
   .editor-main .chat-full-toggle {
@@ -543,4 +543,359 @@
 /* The field's frame already shows focus; a second ring inside it would double up. */
 .ordinary-drafts .chat-field textarea:focus-visible {
   outline: none;
+}
+
+/* 自分の AI をつなぐ（DECISIONS 2026-12-09「重い生成は利用者自身の AI」）。
+   誰の AI が話しているかを、見出しの札と吹き出しの名前で出す。自分の AI は緑、Hub の AI は今の青。 */
+.chat-head h2 {
+  flex: none;
+}
+.chat-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 45%;
+  margin-right: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-who--own {
+  background: #e6f5ee;
+  color: #135c3b;
+}
+.chat-who--hub {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.chat-head-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.chat-speaker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.chat-msg--own {
+  background: #eef8f2;
+}
+.chat-msg--own .chat-speaker,
+.chat-msg--own .chat-edited {
+  color: #135c3b;
+}
+
+/* つなぐ前：自分の AI を先頭・目立つ側に、Hub の AI は控えめに。 */
+.chat-choose,
+.chat-own {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+.chat-choose-lead {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 600;
+}
+.chat-pane .chat-choose-own {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1a7f52;
+  color: #fff;
+  text-align: left;
+}
+.chat-pane .chat-choose-own:hover {
+  background: #156b45;
+}
+.chat-choose-own span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-choose-own strong {
+  font-size: 16px;
+}
+.chat-choose-own small {
+  font-size: 12.5px;
+  opacity: 0.9;
+}
+.chat-pane .chat-choose-hub,
+.chat-pane .chat-link-button {
+  align-self: center;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.chat-pane .chat-link-button {
+  align-self: auto;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  font-weight: 600;
+}
+.chat-pane .chat-choose-hub:hover {
+  color: var(--accent-deep);
+}
+
+/* 自分の AI と話している間：届くのを待つ札と、話し始めの一手。 */
+.chat-own {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.chat-own-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #135c3b;
+  font-size: 13.5px;
+}
+.chat-own-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chat-pane .chat-own-start,
+.chat-pane .chat-own-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.chat-pane .chat-own-start {
+  background: #1a7f52;
+  color: #fff;
+}
+.chat-pane .chat-own-copy {
+  border: 1px solid #b9dcc9;
+  background: #fff;
+  color: #135c3b;
+}
+.chat-own-prompt {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--tint);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.chat-pane .chat-note--own {
+  margin: 0;
+  padding: 8px 16px 12px;
+  font-size: 11.5px;
+}
+
+/* 「自分の AI をつなぐ」のモーダル。道具のカードは、いちばん短い道を 1 つだけ出す。 */
+.own-ai-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgb(20 26 34 / 0.45);
+}
+.own-ai-dialog {
+  position: fixed;
+  z-index: 41;
+  top: 50%;
+  left: 50%;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  padding: 20px 24px 20px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgb(20 26 34 / 0.25);
+}
+.own-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.own-ai-dialog .chat-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-muted);
+}
+.own-ai-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #135c3b;
+  font-size: 18px;
+}
+.own-ai-lead {
+  margin: 6px 0 14px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.own-ai-ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #e6f5ee;
+  color: #135c3b;
+}
+.own-ai-ready p {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 700;
+}
+.own-ai-dialog .own-ai-start {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #1a7f52;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.own-ai-pick {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+}
+.own-ai-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 720px) {
+  .own-ai-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 460px) {
+  .own-ai-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .own-ai-dialog {
+    padding: 16px;
+  }
+}
+.own-ai-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.own-ai-tool[data-picked] {
+  border-color: #1a7f52;
+  box-shadow: 0 0 0 2px #cdebdc;
+}
+.own-ai-tool-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.own-ai-tool-sub {
+  margin: 0 0 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.own-ai-dialog .own-ai-tool-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: auto;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid #b9dcc9;
+  border-radius: 10px;
+  background: #fff;
+  color: #135c3b;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.own-ai-dialog .own-ai-tool-action:hover {
+  background: #eef8f2;
+}
+.own-ai-tool-status {
+  min-height: 0;
+  margin: 0;
+  color: #135c3b;
+  font-size: 12px;
+}
+.own-ai-tool-status:empty {
+  display: none;
+}
+.own-ai-next {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.own-ai-next p {
+  margin: 0;
+}
+.own-ai-next code {
+  display: block;
+  margin-bottom: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--tint);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.own-ai-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 14px 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
 }

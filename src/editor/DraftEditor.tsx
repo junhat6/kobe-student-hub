@@ -42,7 +42,7 @@ import AiChangeReview from './chat/AiChangeReview';
 import { createChatClient } from './chat/chat-client';
 import { aiShare } from './chat/line-diff';
 import Icon from '../shared/Icon';
-import { applyEdits, type ChatTurn } from '../shared/writing-chat';
+import { applyEdits, isChatId, type ChatTurn } from '../shared/writing-chat';
 /**
  * CodeMirror (#306) is its own chunk: fetched when the writing screen mounts, never part of the
  * top or article pages' initial JS. Only code is fetched; nothing private is requested.
@@ -87,6 +87,9 @@ const QUIET_STATUS = new Set([
   '保存済みの下書きを開きました。',
   '下書きを作成しました。タイトルや本文を書いてみましょう。',
 ]);
+/** 本人が打ち終えてから、自分の AI の提案を記事に出すまでの間。 */
+const OWN_PROPOSAL_TYPING_HOLD_MS = 4000;
+
 export default function DraftEditor({
   csrfToken,
   fetcher = fetch,
@@ -126,6 +129,9 @@ export default function DraftEditor({
   const [aiReview, setAiReview] = useState<{
     before: { title: string; body: string };
     after: { title: string; body: string };
+    /** 誰の AI の変更か。own は自分の AI（by はその名前）、hub は Hub の AI。名前ではなく speaker で見分ける。 */
+    speaker: ChatTurn['speaker'];
+    by: string;
   } | null>(null);
   /** Lines the AI wrote in this draft's conversation, for the 「AI による生成」 level (G17). */
   const aiLines = useRef(new Set<string>());
@@ -248,6 +254,8 @@ export default function DraftEditor({
   const projectOf = (id: string) => agentDrafts?.draftProjects.find((p) => p.draftId === id);
   const draftProject = draft ? projectOf(draft.id) : undefined;
   const compositionRef = useRef(false);
+  /** 本人が最後に題か本文を打った時刻。自分の AI の提案は、打っている間は待たせる（打った節を上書きしない）。 */
+  const typedAt = useRef(0);
   const pendingFormat = useRef<MarkdownFormat | null>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const bodyRef = useRef<BodyEditorHandle>(null);
@@ -545,8 +553,10 @@ export default function DraftEditor({
    * An answer's changes go straight into the article (the author sees them grow), with a review bar
    * to keep or undo them. 別の答え replaces the change it answers again, if nothing was written since.
    */
-  function applyChatTurn(turn: ChatTurn, again: boolean) {
-    if (!draft || editingLocked || compositionRef.current) return;
+  function applyChatTurn(turn: ChatTurn, again: boolean): boolean {
+    if (!draft || editingLocked || compositionRef.current) return false;
+    if (turn.speaker === 'own' && Date.now() - typedAt.current < OWN_PROPOSAL_TYPING_HOLD_MS)
+      return false;
     const now = currentText.current;
     const base = again && aiReview && same(now, aiReview.after) ? aiReview.before : now;
     const next = applyEdits({ title: base.title, tags: chatTags, body: base.body }, turn.edits);
@@ -560,15 +570,25 @@ export default function DraftEditor({
         setText(base);
         setAiReview(null);
       }
-      return;
+      return true;
     }
     cancelAutosave();
     pendingFormat.current = null;
     const after = { title: next.title, body: next.body };
+    const by = turn.speaker === 'own' ? (turn.agent ?? '自分の AI') : 'Hub の AI';
+    // 自分の AI の提案が続けて届いたら、本人がまだ触っていない間は 1 つの差分にまとめる（戻すで全部戻る）。
+    const before =
+      turn.speaker === 'own' &&
+      aiReview?.speaker === 'own' &&
+      aiReview.by === by &&
+      same(now, aiReview.after)
+        ? aiReview.before
+        : base;
     setText(after);
-    setAiReview({ before: base, after });
+    setAiReview({ before, after, by, speaker: turn.speaker });
     if (chatView !== 'article') setArticleFresh(true);
     syncAiLevel(after.body);
+    return true;
   }
   /** G17: mostly the AI's lines → 「AI が生成」, some → 「AI で手伝った」. The author can change it when publishing. */
   function syncAiLevel(body: string) {
@@ -621,6 +641,14 @@ export default function DraftEditor({
     setAutosavePaused(false);
     setPreview(false);
     setStatus(list.length ? LIST_READY : LIST_EMPTY);
+  }
+  /** /drafts?chat=<id>（自分の AI が案内する URL）：その下書きを開き、会話を横に出す。 */
+  async function openChatDraft(id: string) {
+    for (let waited = 0; lock.current && waited < 10000; waited += 100)
+      await new Promise((r) => setTimeout(r, 100));
+    if (!mounted.current) return;
+    setChatOpen(true);
+    await choose(id);
   }
   async function choose(id: string) {
     if (lock.current || publicationLock.current || deletionOpen || !maySwitch()) return;
@@ -1028,7 +1056,9 @@ export default function DraftEditor({
       {ordinary && writable && !draft && (status === LIST_READY || status === LIST_EMPTY) && (
         <TopicStarter onStart={(template, tag) => void create({ template, topicTag: tag })} />
       )}
-      {ordinary && writable && !draft && <ChatStarter onStart={() => setChatOpen(true)} />}
+      {ordinary && writable && !draft && (
+        <ChatStarter onStart={() => setChatOpen(true)} onOpen={(id) => void openChatDraft(id)} />
+      )}
       {!ordinary && (
         <>
           <a className="editor-skip" href="#editor-main">
@@ -1078,7 +1108,9 @@ export default function DraftEditor({
             </div>
             <ChatPane
               client={chatClient}
+              fetcher={fetcher}
               draftId={draft?.id ?? null}
+              savedAt={draft?.updatedAt ?? null}
               ensureDraft={ensureChatDraft}
               article={(again) => {
                 const now = currentText.current;
@@ -1346,6 +1378,7 @@ export default function DraftEditor({
               )}
               {aiReview && (
                 <AiChangeReview
+                  by={aiReview.speaker === 'own' ? aiReview.by : null}
                   before={aiReview.before}
                   after={aiReview.after}
                   disabled={editingLocked}
@@ -1401,6 +1434,7 @@ export default function DraftEditor({
                   onChange={(event) => {
                     cancelAutosave();
                     pendingFormat.current = null;
+                    typedAt.current = Date.now();
                     const title = event.target.value.replace(/\r\n?|\n/g, ' ');
                     setText((t) => ({ ...t, title }));
                   }}
@@ -1592,6 +1626,7 @@ export default function DraftEditor({
                         onChange={(body) => {
                           cancelAutosave();
                           pendingFormat.current = null;
+                          typedAt.current = Date.now();
                           setText((t) => ({ ...t, body }));
                         }}
                       />
@@ -1941,17 +1976,21 @@ function mcpSuggestion(
 }
 
 /** The 「AI と話して書く」 entry arrives as /drafts?start=chat: open the conversation, once. */
-function ChatStarter({ onStart }: { onStart: () => void }) {
+function ChatStarter({ onStart, onOpen }: { onStart: () => void; onOpen: (id: string) => void }) {
   const [params, setParams] = useSearchParams();
   const done = useRef(false);
   const wanted = params.get('start') === 'chat';
+  const chatDraft = params.get('chat');
+  const draftId = chatDraft && isChatId(chatDraft) ? chatDraft : null;
   useEffect(() => {
-    if (!wanted || done.current) return;
+    if ((!wanted && !draftId) || done.current) return;
     done.current = true;
     const next = new URLSearchParams(params);
     next.delete('start');
+    next.delete('chat');
     setParams(next, { replace: true });
-    onStart();
-  }, [wanted, params, setParams, onStart]);
+    if (draftId) onOpen(draftId);
+    else onStart();
+  }, [wanted, draftId, params, setParams, onStart, onOpen]);
   return null;
 }

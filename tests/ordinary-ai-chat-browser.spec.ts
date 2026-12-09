@@ -75,6 +75,9 @@ test('a student talks with the AI, the article grows beside it, and it is publis
   await click(items.first());
   const chat = page.getByRole('region', { name: 'AI との会話' });
   await expect(chat).toBeVisible();
+  // 最初の選択（DECISIONS 2026-12-09）：自分の AI が先頭。ここでは Hub の AI（代わり）で試す。
+  await expect(chat.getByRole('button', { name: /自分の AI をつなぐ/ }).first()).toBeVisible();
+  await click(chat.getByRole('button', { name: 'つながずに Hub の AI で試す（1 日の上限あり）' }));
   await expect(chat).toContainText('何を作りましたか');
   // Opening the screen alone sends nothing and makes no draft.
   expect(sent).toEqual([]);
@@ -211,10 +214,14 @@ test('when the day is used up, the chat says so and the article stays writable b
   });
   await page.goto('/drafts?start=chat');
   const chat = page.getByRole('region', { name: 'AI との会話' });
+  await chat.getByRole('button', { name: 'つながずに Hub の AI で試す（1 日の上限あり）' }).click();
   await page.getByLabel('AI への返事', { exact: true }).fill('架空のゲームを作った');
   await page.getByLabel('AI への返事', { exact: true }).press('Enter');
-  await expect(chat.getByRole('alert')).toContainText('今日の AI はここまでです');
-  await expect(chat.getByRole('link', { name: 'AI エージェントでつなぐ' })).toBeVisible();
+  await expect(chat.getByRole('alert')).toContainText('今日の Hub の AI はここまでです');
+  // 上限に達したら、自分の AI をつなぐ道へ案内する。
+  await chat.getByRole('alert').getByRole('button', { name: '自分の AI をつなぐ' }).click();
+  await expect(page.getByRole('dialog', { name: '自分の AI をつなぐ' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: '閉じる' }).click();
   await expect(page.getByLabel('AI への返事', { exact: true })).toBeDisabled();
   if (info.project.name.includes('mobile'))
     await page.getByRole('button', { name: /^記事/ }).click();

@@ -57,6 +57,11 @@ export default function AgentsPage() {
             このURLを自分のAIに登録すると、AIがあなたの下書きを直接作れます。作られた下書きは非公開のままです。
           </p>
           <CopyBlock label="MCP サーバーの URL" text={`${origin}/api/mcp`} />
+          <p>
+            つないだ AI とは、<Link to="/drafts?start=chat">AI と話して書く</Link>
+            で話しながら書けます。その画面の「自分の AI
+            をつなぐ」から、道具ごとのつなぎ方も選べます。
+          </p>
           <details className="agents-more">
             <summary>AIごとの登録方法と、AIにできること</summary>
             <ul>

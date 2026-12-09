@@ -12,6 +12,8 @@ import {
 import { hasVisibleCharacter } from '../src/project-input';
 import { NEWSROOM_ACCOUNT_ID } from './auth/newsroom-scope';
 import { NewsroomSessionStore } from './auth/newsroom-session';
+import { OwnTurnStore } from './own-ai-turns';
+import { ownTurnFields } from '../src/shared/writing-chat';
 export { NEWSROOM_ACCOUNT_ID };
 
 /**
@@ -373,7 +375,7 @@ export function createNewsroomHandler(
     const id = rest[0];
     const action = rest[1];
     if (rest.length > 2 || (id !== undefined && !UUID.test(id))) return error(404, 'not_found');
-    if (action !== undefined && action !== 'publish' && action !== 'revise')
+    if (action !== undefined && action !== 'publish' && action !== 'revise' && action !== 'chat')
       return error(404, 'not_found');
     const allowed =
       id === undefined ? ['GET', 'POST'] : action ? ['POST'] : ['GET', 'PUT', 'DELETE'];
@@ -405,6 +407,37 @@ export function createNewsroomHandler(
         const { title, body } = titleBody(v);
         const draft = await store.update(id, title, body, version(v));
         return draft ? json(draft) : error(409, 'version_conflict_or_published');
+      }
+      if (action === 'chat') {
+        // AI と話して書く：運営の端末の AI が、AI 記者の下書きの会話に 1 往復と記事への提案を足す
+        // （MCP の add_writing_turn と同じ文。本番で「つないだ AI の会話が開いている画面に出る」を確かめる口）。
+        const v = object(input.value, ['agent', 'prompt', 'reply', 'title', 'tags', 'sections']);
+        const fields = ownTurnFields(v);
+        if (typeof fields === 'string') throw new Invalid(fields);
+        const agent = v.agent ?? 'AI 記者の AI';
+        if (
+          typeof agent !== 'string' ||
+          !hasVisibleCharacter(agent) ||
+          chars(agent) > 40 ||
+          !singleLine(agent)
+        )
+          throw new Invalid('agent は 1〜40 文字の 1 行にしてください。');
+        const result = await new OwnTurnStore(db).append({
+          accountId: NEWSROOM_ACCOUNT_ID,
+          draftId: id,
+          guardSql: `EXISTS(SELECT 1 FROM private_accounts WHERE id='${NEWSROOM_ACCOUNT_ID}' AND status='active')`,
+          guardBinds: [],
+          agentName: agent.trim(),
+          grantId: null,
+          now: clock(),
+          fields,
+        });
+        return result.ok
+          ? json({ turn: { id: result.turn.id, createdAt: result.turn.createdAt } }, 201)
+          : error(
+              result.reason === 'not_found' || result.reason === 'unauthorized' ? 404 : 409,
+              result.reason,
+            );
       }
       if (action === 'revise') {
         const v = object(input.value, ['title', 'body', 'expectedVersion']);

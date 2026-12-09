@@ -259,6 +259,62 @@ describe('drafts of the AI writer', () => {
   });
 });
 
+describe('AI と話して書く as the AI writer (the production check of a connected AI)', () => {
+  it("adds a turn with a proposal to its own draft only, marked as its own AI, and never to a student's", async () => {
+    const d = await create('話して書く記事', '## 作ったもの\nまだ');
+    const r = await newsroom('/' + d.id + '/chat', {
+      method: 'POST',
+      body: {
+        agent: 'Claude Code',
+        prompt: '架空の答えです。',
+        reply: '次は何を聞きましょう？',
+        sections: [{ heading: '作ったもの', body: '架空の作ったもの。' }],
+      },
+    });
+    expect(r.status).toBe(201);
+    const row = await (
+      await db()
+    )
+      .prepare(
+        'SELECT speaker,agent_name,grant_id,parent_id,owner_account_id FROM writing_chat_turns WHERE id=?',
+      )
+      .bind(r.json.turn.id)
+      .first();
+    expect(row).toEqual({
+      speaker: 'own',
+      agent_name: 'Claude Code',
+      grant_id: null,
+      parent_id: null,
+      owner_account_id: 'hub-ai-newsroom',
+    });
+    // The proposal does not touch the draft.
+    expect((await newsroom('/' + d.id)).json).toMatchObject({
+      body: '## 作ったもの\nまだ',
+      version: 1,
+    });
+    const student = '00000000-0000-4000-8000-000000000001';
+    expect(
+      (
+        await newsroom('/' + student + '/chat', {
+          method: 'POST',
+          body: { prompt: 'p', reply: 'r' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(await count('SELECT count(*) n FROM writing_chat_turns WHERE draft_id=?', student)).toBe(
+      0,
+    );
+    for (const body of [
+      { prompt: 'p' },
+      { prompt: 'p', reply: 'r', agent: '' },
+      { prompt: 'p', reply: 'r', draftId: student },
+      { prompt: 'p', reply: 'r', sections: [{ heading: 'h' }] },
+    ])
+      expect((await newsroom('/' + d.id + '/chat', { method: 'POST', body })).status).toBe(400);
+    expect((await newsroom('/' + d.id + '/chat', { method: 'GET' })).status).toBe(405);
+  });
+});
+
 describe('publishing as the AI writer', () => {
   it('publishes under 「Hub の AI 記者」 with the 「AI が生成」 mark, then edits it in place', async () => {
     const d = await create('AI 記者の記事', '## はじめに\nハブで見つけた話題');
