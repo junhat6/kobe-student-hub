@@ -132,6 +132,11 @@ test('real static CSP permits guarded private Blob images and explicit nocookie 
     preview.frameLocator('iframe').getByText('Synthetic embedded frame', { exact: true }),
   ).toBeVisible();
   expect(externalRequests).toEqual(['https://www.youtube-nocookie.com/embed/AbCdEf12345']);
+  // A parent re-render (the session recheck on focus, a full-page screenshot) must not close the
+  // loaded video or refetch the private image: the Markdown components keep their identity.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(500);
+  await expect(preview.locator('iframe')).toHaveCount(1);
   await page.screenshot({
     path: info.outputPath('static-csp-private-image-and-consented-video.png'),
     fullPage: true,

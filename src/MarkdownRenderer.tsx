@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import CodeBlock from './CodeBlock';
@@ -39,10 +39,73 @@ export default function MarkdownRenderer({
         : { markdown: body, blocks: [] as string[] },
     [body, figures, nonce],
   );
-  const marker = new RegExp(`^ksvgfig${nonce}n(\\d+)$`);
   useEffect(() => {
     onHeadings?.(headings.current);
   }, [body, onHeadings]);
+  const fetcher = privateMedia?.fetcher;
+  const scopeKey = privateMedia?.scopeKey;
+  // 部品は入力が同じなら同じ関数を渡す。描画ごとに作ると React が別の部品とみなし、親が描画し直す
+  // たびに、読み込んだ動画（ExternalEmbed）が閉じ、私的な画像（PrivateImage）を取り直していた。
+  const components = useMemo<Components>(() => {
+    const marker = new RegExp(`^ksvgfig${nonce}n(\\d+)$`);
+    return {
+      p: ({ node, children }) => {
+        const child = node?.children.length === 1 ? node.children[0] : null;
+        const figure =
+          child?.type === 'text' && split.blocks.length ? marker.exec(child.value) : null;
+        if (figure) {
+          const index = Number(figure[1]);
+          const source = split.blocks[index];
+          if (source !== undefined) return <SvgFigure source={source} index={index} />;
+        }
+        // A paragraph that is only one official embed URL becomes a click-to-load frame.
+        const embed =
+          child?.type === 'element' && child.tagName === 'a'
+            ? parseEmbed(child.properties.href)
+            : null;
+        if (embed) return <ExternalEmbed embed={embed} />;
+        // A bare URL alone on its line (zenn-containers marks it) becomes a link card.
+        if (
+          node?.properties.dataLinkCard === 'true' &&
+          child?.type === 'element' &&
+          typeof child.properties.href === 'string'
+        )
+          return <LinkCard url={child.properties.href} />;
+        return <p>{children}</p>;
+      },
+      pre: ({ node, children }) => {
+        const code = node?.children[0];
+        const filename =
+          code?.type === 'element' && typeof code.properties.dataFilename === 'string'
+            ? code.properties.dataFilename
+            : undefined;
+        return <CodeBlock filename={filename}>{children}</CodeBlock>;
+      },
+      a: ({ href, children }) => (
+        <a href={href && /^https?:\/\//.test(href) ? href : undefined} rel="noopener noreferrer">
+          {children}
+        </a>
+      ),
+      img: ({ src, alt }) => {
+        const id =
+          typeof src === 'string' && src.startsWith('/api/media/')
+            ? src.slice('/api/media/'.length)
+            : null;
+        if (!mediaId(id)) return null;
+        return fetcher && scopeKey !== undefined ? (
+          <PrivateImage id={id} alt={alt ?? ''} fetcher={fetcher} scopeKey={scopeKey} />
+        ) : (
+          <img
+            className="content-image"
+            src={'/api/media/' + id}
+            alt={alt ?? ''}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        );
+      },
+    };
+  }, [split, nonce, fetcher, scopeKey]);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkCjkAutolink, remarkZennContainers]}
@@ -58,63 +121,7 @@ export default function MarkdownRenderer({
           : [rehypeHighlight]
       }
       skipHtml
-      components={{
-        p: ({ node, children }) => {
-          const child = node?.children.length === 1 ? node.children[0] : null;
-          const figure =
-            child?.type === 'text' && split.blocks.length ? marker.exec(child.value) : null;
-          if (figure) {
-            const index = Number(figure[1]);
-            const source = split.blocks[index];
-            if (source !== undefined) return <SvgFigure source={source} index={index} />;
-          }
-          // A paragraph that is only one official embed URL becomes a click-to-load frame.
-          const embed =
-            child?.type === 'element' && child.tagName === 'a'
-              ? parseEmbed(child.properties.href)
-              : null;
-          if (embed) return <ExternalEmbed embed={embed} />;
-          // A bare URL alone on its line (zenn-containers marks it) becomes a link card.
-          if (
-            node?.properties.dataLinkCard === 'true' &&
-            child?.type === 'element' &&
-            typeof child.properties.href === 'string'
-          )
-            return <LinkCard url={child.properties.href} />;
-          return <p>{children}</p>;
-        },
-        pre: ({ node, children }) => {
-          const code = node?.children[0];
-          const filename =
-            code?.type === 'element' && typeof code.properties.dataFilename === 'string'
-              ? code.properties.dataFilename
-              : undefined;
-          return <CodeBlock filename={filename}>{children}</CodeBlock>;
-        },
-        a: ({ href, children }) => (
-          <a href={href && /^https?:\/\//.test(href) ? href : undefined} rel="noopener noreferrer">
-            {children}
-          </a>
-        ),
-        img: ({ src, alt }) => {
-          const id =
-            typeof src === 'string' && src.startsWith('/api/media/')
-              ? src.slice('/api/media/'.length)
-              : null;
-          if (!mediaId(id)) return null;
-          return privateMedia ? (
-            <PrivateImage id={id} alt={alt ?? ''} {...privateMedia} />
-          ) : (
-            <img
-              className="content-image"
-              src={'/api/media/' + id}
-              alt={alt ?? ''}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-            />
-          );
-        },
-      }}
+      components={components}
     >
       {prepareZennContainers(split.markdown)}
     </ReactMarkdown>
