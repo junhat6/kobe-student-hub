@@ -15,8 +15,10 @@ test('site icons, manifest and robots.txt are served as their own types', async 
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
     expect(response.headers()['content-type'], path).toMatch(type);
-    // Google Search must crawl the site icon to show it; the page-level noindex stays off these files.
-    expect(response.headers()['x-robots-tag'], path).toBeUndefined();
+    // Google Search must crawl the site icon to show it: only icons and the manifest drop noindex.
+    if (path === '/robots.txt')
+      expect(response.headers()['x-robots-tag'], path).toBe('noindex, nofollow');
+    else expect(response.headers()['x-robots-tag'], path).toBeUndefined();
   }
   const manifest = await request.get('/site.webmanifest');
   expect(manifest.status()).toBe(200);
@@ -28,7 +30,6 @@ test('site icons, manifest and robots.txt are served as their own types', async 
   // G05: the worker answers /sitemap.xml (only on the canonical https origin), never the SPA fallback.
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.headers()['content-type']).not.toMatch(/text\/html/);
-  expect(sitemap.headers()['x-robots-tag']).toBeUndefined();
   expect(await sitemap.text()).not.toContain('<div id="root">');
 });
 

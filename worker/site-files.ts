@@ -19,9 +19,11 @@ type Item = { path: string; at: number | null };
 function headers(type: string): Headers {
   const h = new Headers(STATIC_PAGE_HEADERS);
   h.set('Content-Type', type);
-  // 公開停止を次の取得に映すため、毎回確かめさせる。X-Robots-Tag は付けない：ページではなく、
-  // 検索エンジンが読むためのファイル（Google は robots.txt・sitemap を検索結果に出さない）。
+  // 公開停止を次の取得に映すため、毎回確かめさせる。sitemap 自体は検索結果に出さない
+  // （noindex はこのファイルを結果に出さないだけで、Google が sitemap として読むのは妨げない）。
+  // noindex を外すのはサイトのアイコンと manifest だけ（public/_headers）。
   h.set('Cache-Control', 'no-cache');
+  h.set('X-Robots-Tag', 'noindex, nofollow');
   return h;
 }
 
