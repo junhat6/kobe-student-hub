@@ -15,9 +15,12 @@ test('site icons, manifest and robots.txt are served as their own types', async 
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
     expect(response.headers()['content-type'], path).toMatch(type);
+    // Google Search must crawl the site icon to show it; the page-level noindex stays off these files.
+    expect(response.headers()['x-robots-tag'], path).toBeUndefined();
   }
   const manifest = await request.get('/site.webmanifest');
   expect(manifest.status()).toBe(200);
+  expect(manifest.headers()['x-robots-tag']).toBeUndefined();
   const body = await manifest.json();
   expect(body.name).toBe('Kobe Student Hub');
   expect(body.icons.map((icon: { src: string }) => icon.src)).toContain('/icon-512.png');
@@ -25,6 +28,7 @@ test('site icons, manifest and robots.txt are served as their own types', async 
   // G05: the worker answers /sitemap.xml (only on the canonical https origin), never the SPA fallback.
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.headers()['content-type']).not.toMatch(/text\/html/);
+  expect(sitemap.headers()['x-robots-tag']).toBeUndefined();
   expect(await sitemap.text()).not.toContain('<div id="root">');
 });
 
@@ -32,6 +36,11 @@ test('every page names the operator and links to the disclaimer', async ({ page 
   await page.goto('/about');
   const head = page.locator('head');
   await expect(head.locator('link[rel="icon"][href="/favicon.svg"]')).toHaveCount(1);
+  // Google Search reads one raster icon (no SVG) from the home page head: a square, 48px multiple.
+  const raster = head.locator('link[rel="icon"]:not([type="image/svg+xml"])');
+  await expect(raster).toHaveCount(1);
+  await expect(raster).toHaveAttribute('href', '/icon-192.png');
+  await expect(raster).toHaveAttribute('sizes', '192x192');
   await expect(head.locator('link[rel="manifest"]')).toHaveAttribute('href', '/site.webmanifest');
   const footer = page.getByRole('contentinfo');
   await expect(footer).toContainText('運営：Kobe Student Hub 運営委員会');

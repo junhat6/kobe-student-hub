@@ -6,6 +6,19 @@
   X-Robots-Tag: noindex, nofollow
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
+# The noindex above is for pages. Google Search must crawl the site icon to show it next to results,
+# so icons and the manifest drop it (2026-12-10: the search results showed the default globe icon).
+/favicon.ico
+  ! X-Robots-Tag
+/favicon.svg
+  ! X-Robots-Tag
+/apple-touch-icon.png
+  ! X-Robots-Tag
+/icon-*.png
+  ! X-Robots-Tag
+/site.webmanifest
+  ! X-Robots-Tag
+
 # The writing kit is read by people and agents, never installed by the browser: without a type a
 # .py URL downloads as a file, which reads as a drive-by download to Safe Browsing (2026-11-28).
 /agent-kit/*.py
