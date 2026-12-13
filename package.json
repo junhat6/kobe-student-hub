@@ -44,8 +44,8 @@
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@xyflow/react": "13.0.3",
-    "hono": "^4.13.23",
-    "jose": "^6.3.0",
+    "hono": "^4.13.24",
+    "jose": "^6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -59,7 +59,7 @@
     "@cloudflare/workers-types": "^5.20261203.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -72,9 +72,9 @@
     "prettier": "3.10.2",
     "tailwindcss": "^4.3.4",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.171.1"
   },
   "lint-staged": {
     "*.{js,jsx,mjs,cjs,ts,tsx,css,html,json,jsonc,yml,yaml}": "prettier --write --ignore-unknown"
