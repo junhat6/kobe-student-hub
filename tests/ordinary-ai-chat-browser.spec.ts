@@ -367,3 +367,22 @@ test('a writing session survives leaving the page and reloading, earlier session
   await expect(page).toHaveURL(new RegExp(`\\?chat=${first}$`));
   await expect(said).toHaveCount(3);
 });
+
+test('opening the chat right after a draft is made names the session without asking to leave', async ({
+  page,
+}, info) => {
+  test.setTimeout(60000);
+  await register(page, info);
+  const dialogs: string[] = [];
+  page.on('dialog', (d) => {
+    dialogs.push(d.message());
+    void d.dismiss();
+  });
+  // 今週のお題からの下書き：テンプレートが入った直後（自動保存を待つ間）に会話を開く。
+  await page.goto('/drafts?start=topic');
+  await expectBody(page.getByLabel('Markdown本文', { exact: true }), /## /);
+  await page.getByRole('button', { name: 'AI と話す' }).click();
+  await expect(page).toHaveURL(/\/drafts\?chat=[0-9a-f-]{36}$/);
+  await expect(page.getByLabel('AI への返事', { exact: true })).toBeVisible();
+  expect(dialogs).toEqual([]);
+});

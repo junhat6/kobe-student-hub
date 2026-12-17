@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Link, useBlocker, useSearchParams } from 'react-router-dom';
+import { Link, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import AccountSessionBoundary from './AccountSessionBoundary';
 import DraftEditor from '../editor/DraftEditor';
 import OwnPublications from '../editor/OwnPublications';
@@ -52,6 +52,22 @@ function OwnDrafts({
     </>
   );
 }
+/**
+ * 書くセッションの印（?chat=・?start=chat、DECISIONS 2026-12-17）だけが変わる移動は、画面を離れないので止めない。
+ * 画面は同じ下書きのまま URL を合わせるだけで、別のセッションへ移るときは書く画面が先に保存し、
+ * 保存できなければ自分で確かめる（DraftEditor の readyToSwitch）。
+ */
+function sessionMarkOnly(from: Location, to: Location) {
+  if (from.pathname !== to.pathname || from.hash !== to.hash) return false;
+  const strip = (search: string) => {
+    const params = new URLSearchParams(search);
+    params.delete('chat');
+    if (params.get('start') === 'chat') params.delete('start');
+    return params.toString();
+  };
+  return strip(from.search) === strip(to.search);
+}
+
 /** Route protection belongs to the ordinary data router, outside session visibility changes. */
 export default function OrdinaryDrafts() {
   const risk = useRef(false),
@@ -67,7 +83,12 @@ export default function OrdinaryDrafts() {
     rescueRisk.current = value;
   }, []);
   const blocker = useBlocker(
-    useCallback(() => risk.current || rescueRisk.current || publicationRisk.current, []),
+    useCallback(
+      ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) =>
+        (risk.current || rescueRisk.current || publicationRisk.current) &&
+        !sessionMarkOnly(currentLocation, nextLocation),
+      [],
+    ),
   );
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
