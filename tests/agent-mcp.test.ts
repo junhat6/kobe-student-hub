@@ -152,6 +152,8 @@ beforeAll(async () => {
       modules: true,
       scriptPath: '.worker/agent-mcp-test.js',
       compatibilityDate: '2026-11-03',
+      // 本番と同じく、呼び出し側が切れたら request.signal が知らせる。
+      compatibilityFlags: ['enable_request_signal'],
       d1Databases: ['DB'],
     }),
   );
@@ -3168,7 +3170,7 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
     expect(JSON.parse(later!.body).result.structuredContent.request.id).toBe(dropped.id);
   });
 
-  it('bounds the waits: 3 sessions per student, one taker per request, a later wait takes over, and a closed client or a revoked connection ends it at once', async () => {
+  it('bounds the waits: 3 open waits per student across sessions, one taker per request, a later wait takes over, and a closed client or a revoked connection ends it at once', async () => {
     const c = await connect('v');
     const drafts: string[] = [];
     for (let n = 0; n < 5; n += 1)
@@ -3176,9 +3178,8 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
         (await tool(c.access_token, 'create_draft', { title: '架空の ' + n, body: 'b' }))
           .structuredContent!.draft.id as string,
       );
-    // 実時間で待つ呼び出し（2 秒・50ms ごと）と、1 回見て返すが 40 秒の待ち受けを残す呼び出し。
+    // 実時間で待つ呼び出し（2 秒・50ms ごとに見る）。
     const SLOW = { waitMs: 2000, intervalMs: 50 };
-    const HELD = { waitMs: 40_000, intervalMs: 100_000 };
     const wait = async (
       args: Record<string, unknown>,
       extra: { wait?: typeof SLOW; abortAfterMs?: number } = {},
@@ -3210,21 +3211,54 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
     };
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // Two sessions are held; a third waits in real time. A fourth is refused while those three wait.
-    for (const id of drafts.slice(0, 2))
-      expect((await wait({ draft_id: id }, { wait: HELD })).result.isError).toBeFalsy();
-    const third = wait({ draft_id: drafts[2] }, { wait: SLOW, abortAfterMs: 300 });
-    await sleep(100);
-    const busy = await wait({ draft_id: drafts[3] });
+    const db = await mf.getD1Database('DB');
+    const leases = async () =>
+      (await db
+        .prepare("SELECT COUNT(*) AS n FROM writing_chat_waits WHERE owner_account_id='account-v'")
+        .first<{ n: number }>())!.n;
+    // 1 回見て 1.5 秒眠り、もう 1 回見て返す呼び出し（同じ下書きに替わられても、気づくのは 1.5 秒後）。
+    const LONG = { waitMs: 1500, intervalMs: 1500 };
+
+    // Five calls at once on one session, then two more on others: however they arrive, no more than
+    // three are ever open, the refused ones return at once, and a call taken over before its first
+    // look ends at once too.
+    const seven = [
+      ...Array.from({ length: 5 }, () => wait({ draft_id: drafts[0] }, { wait: LONG })),
+      wait({ draft_id: drafts[1] }, { wait: LONG }),
+      wait({ draft_id: drafts[2] }, { wait: LONG }),
+    ];
+    const seen: number[] = [];
+    for (let n = 0; n < 10; n += 1) {
+      seen.push(await leases());
+      await sleep(100);
+    }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(3);
+    const done = await Promise.all(seven);
+    const refused = done.filter((w) => w.result.isError);
+    for (const w of refused) {
+      expect(w.result.content[0].text).toContain('3 つまで');
+      expect(w.ms).toBeLessThan(1000);
+    }
+    // Only up to three stay for the whole wait; the other four end at once (refused or taken over).
+    expect(done.filter((w) => w.ms >= 1000).length).toBeLessThanOrEqual(3);
+    expect(done.filter((w) => w.ms < 1000).length).toBeGreaterThanOrEqual(4);
+    expect(await leases()).toBe(0);
+
+    // The same bound holds across sessions; the client closing ends its wait early and frees its lease.
+    const held = [
+      wait({ draft_id: drafts[1] }, { wait: SLOW }),
+      wait({ draft_id: drafts[2] }, { wait: SLOW }),
+    ];
+    const third = wait({ draft_id: drafts[3] }, { wait: SLOW, abortAfterMs: 400 });
+    await sleep(200);
+    const busy = await wait({ draft_id: drafts[4] });
     expect(busy.result.isError).toBe(true);
-    expect(busy.result.content[0].text).toContain('3 つのセッションまで');
-    // Waiting again on a session already waited on is not a new one.
-    expect((await wait({ draft_id: drafts[0] }, { wait: HELD })).result.isError).toBeFalsy();
-    // The client closing ends the wait before its 2 seconds, and frees the slot.
     const closed = await third;
     expect(closed.result.structuredContent).toMatchObject({ request: null });
     expect(closed.ms).toBeLessThan(1500);
-    expect((await wait({ draft_id: drafts[3] })).result.isError).toBeFalsy();
+    expect((await wait({ draft_id: drafts[4] })).result.isError).toBeFalsy();
+    await Promise.all(held);
+    expect(await leases()).toBe(0);
 
     // Two waits at once on one asked session: exactly one of them takes the request.
     const target = drafts[4];

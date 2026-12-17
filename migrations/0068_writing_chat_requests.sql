@@ -69,3 +69,24 @@ CREATE TRIGGER IF NOT EXISTS writing_chat_listeners_valid_update BEFORE UPDATE O
   OR (NEW.grant_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM agent_grants g WHERE g.id=NEW.grant_id AND g.account_id=NEW.owner_account_id AND g.revoked_at_ms IS NULL))
  THEN RAISE(ABORT,'writing chat listener unavailable') END;
 END;
+-- @statement
+-- 待ち受けの呼び出し 1 つずつの貸し出し（lease）。1 人が同時に開いておける待ち受けの呼び出しを、下書きをまたいで数える
+-- （同じ下書きへの呼び直しも 1 つと数える）。呼び出しが終わったら消し、落ちた呼び出しの分は until_ms を過ぎたら数えない。
+CREATE TABLE IF NOT EXISTS writing_chat_waits (
+ wait_id TEXT NOT NULL PRIMARY KEY CHECK(length(wait_id)=36),
+ owner_account_id TEXT NOT NULL REFERENCES private_accounts(id) ON DELETE CASCADE,
+ draft_id TEXT NOT NULL REFERENCES private_article_drafts(id) ON DELETE CASCADE CHECK(length(draft_id)=36),
+ until_ms INTEGER NOT NULL CHECK(typeof(until_ms)='integer' AND until_ms BETWEEN 0 AND 253402300799999)
+);
+-- @statement
+CREATE INDEX IF NOT EXISTS writing_chat_waits_owner ON writing_chat_waits(owner_account_id,until_ms);
+-- @statement
+CREATE TRIGGER IF NOT EXISTS writing_chat_waits_valid_insert BEFORE INSERT ON writing_chat_waits BEGIN
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM private_accounts WHERE id=NEW.owner_account_id AND status='active')
+  OR NOT EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=NEW.draft_id AND d.owner_account_id=NEW.owner_account_id)
+ THEN RAISE(ABORT,'writing chat wait unavailable') END;
+END;
+-- @statement
+CREATE TRIGGER IF NOT EXISTS writing_chat_waits_no_update BEFORE UPDATE ON writing_chat_waits BEGIN
+ SELECT RAISE(ABORT,'writing chat wait is immutable');
+END;

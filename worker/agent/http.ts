@@ -1703,7 +1703,7 @@ export function createAgentHandler(
         );
         if (!waited.ok && waited.reason === 'busy')
           return fail(
-            `待ち受けは 1 人 ${WRITING_CHAT_LISTENING} つのセッションまでです。ほかの待ち受けを止めてから呼んでください。`,
+            `待ち受けは 1 人 ${WRITING_CHAT_LISTENING} つまでです。ほかの待ち受けを止めてから呼んでください。`,
           );
         if (!waited.ok) {
           const failure = await store.chatWriteFailure(access);

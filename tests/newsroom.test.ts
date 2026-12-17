@@ -71,6 +71,7 @@ beforeAll(async () => {
       modules: true,
       scriptPath: '.worker/agent-mcp-test.js',
       compatibilityDate: '2026-11-03',
+      compatibilityFlags: ['enable_request_signal'],
       d1Databases: ['DB'],
     }),
   );
@@ -404,29 +405,22 @@ describe('書くセッションの待ち受け as the AI writer (DECISIONS 2026-
     );
     expect((await newsroom('/' + d.id + '/wait', { method: 'GET' })).status).toBe(405);
   });
-  it('waits on at most 3 drafts at once (409 busy), and waiting again on a held one is not a new one', async () => {
-    const held = { waitMs: 40_000, intervalMs: 100_000 };
+  it('keeps at most 3 waits open at once (409 busy), even when they start together', async () => {
+    const long = { waitMs: 1500, intervalMs: 1500 };
     const ds = [];
     for (let n = 0; n < 4; n += 1) ds.push(await create('待ち受けの上限 ' + n, '架空の本文'));
-    for (const d of ds.slice(0, 3))
-      expect(
-        (await newsroom('/' + d.id + '/wait', { method: 'POST', body: {}, wait: held })).status,
-      ).toBe(200);
-    const busy = await newsroom('/' + ds[3].id + '/wait', { method: 'POST', body: {} });
-    expect(busy.status).toBe(409);
-    expect(busy.json.error).toBe('busy');
+    // 4 つの下書きを同時に。どれも最後まで待つので、ちょうど 1 つが断られる。
+    const all = await Promise.all(
+      ds.map((d) => newsroom('/' + d.id + '/wait', { method: 'POST', body: {}, wait: long })),
+    );
+    const statuses = all.map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 200, 200, 409]);
+    for (const r of all.filter((r) => r.status === 409)) expect(r.json.error).toBe('busy');
     expect(
-      (await newsroom('/' + ds[0].id + '/wait', { method: 'POST', body: {}, wait: held })).status,
-    ).toBe(200);
-    // ほかの試験の待ち受けに残さない。
-    await (
-      await db()
-    )
-      .prepare(
-        "UPDATE writing_chat_listeners SET until_ms=? WHERE owner_account_id='hub-ai-newsroom'",
-      )
-      .bind(NOW)
-      .run();
+      await count(
+        "SELECT COUNT(*) AS n FROM writing_chat_waits WHERE owner_account_id='hub-ai-newsroom'",
+      ),
+    ).toBe(0);
   });
 });
 
