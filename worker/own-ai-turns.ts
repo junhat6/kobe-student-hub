@@ -1,5 +1,6 @@
 import {
   WRITING_CHAT_FIRST_CHARS,
+  WRITING_CHAT_LISTENING,
   WRITING_CHAT_LIMITS as L,
   WRITING_CHAT_SESSIONS,
   WRITING_CHAT_TAKE_MS,
@@ -186,7 +187,11 @@ export class OwnTurnStore {
     };
   }
 
-  /** 待ち受けを書く（下書きごとに 1 行）。until は今の呼び出しが待つ終わり。本人の下書きでなければ false。 */
+  /**
+   * 待ち受けを書く（下書きごとに 1 行）。until は今の呼び出しが待つ終わり、waitId はその呼び出しの印（後から来た呼び出しが
+   * 書き換えると、前の呼び出しは終わる）。1 人が同時に待ち受けられるのは WRITING_CHAT_LISTENING 個の下書きまで（busy）。
+   * 本人の下書きでない・guard が通らなければ refused。
+   */
   async listen(o: {
     accountId: string;
     draftId: string;
@@ -196,30 +201,44 @@ export class OwnTurnStore {
     agentName: string;
     now: number;
     until: number;
-  }): Promise<boolean> {
+    waitId: string;
+  }): Promise<'ok' | 'busy' | 'refused'> {
     const agentName = Array.from(o.agentName.trim()).slice(0, 100).join('') || '自分の AI';
-    const row = await this.db
-      .prepare(
-        `INSERT INTO writing_chat_listeners(draft_id,owner_account_id,grant_id,agent_name,seen_at_ms,until_ms) SELECT ?,?,?,?,?,? WHERE ${o.guardSql} AND EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=?) ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id,agent_name=excluded.agent_name,seen_at_ms=excluded.seen_at_ms,until_ms=excluded.until_ms WHERE writing_chat_listeners.owner_account_id=excluded.owner_account_id RETURNING draft_id`,
-      )
-      .bind(
-        o.draftId,
-        o.accountId,
-        o.grantId,
-        agentName,
-        o.now,
-        o.until,
-        ...o.guardBinds,
-        o.draftId,
-        o.accountId,
-      )
-      .first<{ draft_id: string }>();
-    return row !== null;
+    const [written, others] = await this.db.batch<{ draft_id?: string; n?: number }>([
+      this.db
+        .prepare(
+          `INSERT INTO writing_chat_listeners(draft_id,owner_account_id,grant_id,agent_name,seen_at_ms,until_ms,wait_id) SELECT ?,?,?,?,?,?,? WHERE ${o.guardSql} AND EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=?) AND (SELECT COUNT(*) FROM writing_chat_listeners x WHERE x.owner_account_id=? AND x.until_ms>? AND x.draft_id<>?)<${WRITING_CHAT_LISTENING} ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id,agent_name=excluded.agent_name,seen_at_ms=excluded.seen_at_ms,until_ms=excluded.until_ms,wait_id=excluded.wait_id WHERE writing_chat_listeners.owner_account_id=excluded.owner_account_id RETURNING draft_id`,
+        )
+        .bind(
+          o.draftId,
+          o.accountId,
+          o.grantId,
+          agentName,
+          o.now,
+          o.until,
+          o.waitId,
+          ...o.guardBinds,
+          o.draftId,
+          o.accountId,
+          o.accountId,
+          o.now,
+          o.draftId,
+        ),
+      this.db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM writing_chat_listeners x WHERE x.owner_account_id=? AND x.until_ms>? AND x.draft_id<>? AND x.wait_id<>?`,
+        )
+        .bind(o.accountId, o.now, o.draftId, o.waitId),
+    ]);
+    if (written.results?.[0]?.draft_id) return 'ok';
+    return (others.results?.[0]?.n ?? 0) >= WRITING_CHAT_LISTENING ? 'busy' : 'refused';
   }
 
   /**
-   * 答えを待っている頼みのうち、いちばん古いものを受け取る（受け取った時刻を入れる）。
-   * 受け取ったまま staleBefore より前に答えが来なかった頼みは、もう一度渡す（待ち受けが切れた後の再開）。
+   * 答えを待っている頼みのうち、いちばん古いものを受け取る（受け取った時刻を入れる）。この呼び出しが今も待ち受けている
+   * （waitId が下書きの行のもの）ときだけ。受け取ったまま staleBefore より前に答えが来なかった頼みは、もう一度渡す
+   * （待ち受けが切れた後の再開）。live は guard が今も通るか（接続の取り消し・在籍の終わりで待ち受けを止める）、
+   * mine は後から来た呼び出しに替わっていないか。
    */
   async claim(o: {
     accountId: string;
@@ -228,14 +247,51 @@ export class OwnTurnStore {
     guardBinds: unknown[];
     now: number;
     staleBefore: number;
-  }): Promise<{ id: string; prompt: string; parentId: string | null } | null> {
-    const row = await this.db
+    waitId: string;
+  }): Promise<{
+    request: { id: string; prompt: string; parentId: string | null } | null;
+    live: boolean;
+    mine: boolean;
+  }> {
+    const [claimed, state] = await this.db.batch<Record<string, unknown>>([
+      this.db
+        .prepare(
+          `UPDATE writing_chat_requests SET taken_at_ms=? WHERE id=(SELECT q.id FROM writing_chat_requests q WHERE q.draft_id=? AND q.owner_account_id=? AND q.turn_id IS NULL AND q.withdrawn_at_ms IS NULL AND (q.taken_at_ms IS NULL OR q.taken_at_ms<?) ORDER BY q.created_at_ms ASC,q.rowid ASC LIMIT 1) AND EXISTS(SELECT 1 FROM writing_chat_listeners l WHERE l.draft_id=? AND l.owner_account_id=? AND l.wait_id=?) AND ${o.guardSql} RETURNING id,prompt,parent_id`,
+        )
+        .bind(
+          o.now,
+          o.draftId,
+          o.accountId,
+          o.staleBefore,
+          o.draftId,
+          o.accountId,
+          o.waitId,
+          ...o.guardBinds,
+        ),
+      this.db
+        .prepare(
+          `SELECT (SELECT 1 WHERE ${o.guardSql}) AS live,(SELECT 1 FROM writing_chat_listeners l WHERE l.draft_id=? AND l.owner_account_id=? AND l.wait_id=?) AS mine`,
+        )
+        .bind(...o.guardBinds, o.draftId, o.accountId, o.waitId),
+    ]);
+    const row = claimed.results?.[0] as
+      { id: string; prompt: string; parent_id: string | null } | undefined;
+    const now = state.results?.[0] as { live: number | null; mine: number | null } | undefined;
+    return {
+      request: row ? { id: row.id, prompt: row.prompt, parentId: row.parent_id } : null,
+      live: Boolean(now?.live) || Boolean(row),
+      mine: Boolean(now?.mine) || Boolean(row),
+    };
+  }
+
+  /** この呼び出しの待ち受けを終える（切断・受け取り）。後から来た呼び出しに替わっていれば何もしない。 */
+  async release(o: { accountId: string; draftId: string; waitId: string; now: number }) {
+    await this.db
       .prepare(
-        `UPDATE writing_chat_requests SET taken_at_ms=? WHERE id=(SELECT q.id FROM writing_chat_requests q WHERE q.draft_id=? AND q.owner_account_id=? AND q.turn_id IS NULL AND q.withdrawn_at_ms IS NULL AND (q.taken_at_ms IS NULL OR q.taken_at_ms<?) ORDER BY q.created_at_ms ASC,q.rowid ASC LIMIT 1) AND ${o.guardSql} RETURNING id,prompt,parent_id`,
+        `UPDATE writing_chat_listeners SET until_ms=MIN(until_ms,?) WHERE draft_id=? AND owner_account_id=? AND wait_id=?`,
       )
-      .bind(o.now, o.draftId, o.accountId, o.staleBefore, ...o.guardBinds)
-      .first<{ id: string; prompt: string; parent_id: string | null }>();
-    return row ? { id: row.id, prompt: row.prompt, parentId: row.parent_id } : null;
+      .bind(o.now, o.draftId, o.accountId, o.waitId)
+      .run();
   }
 
   /** 本人の書くセッション（会話のある下書き）を、最後に触った順に。画面の一覧（WritingChatStore.sessions）と同じ並び。 */
@@ -307,6 +363,8 @@ export class OwnTurnStore {
  * 自分の AI の待ち受け（MCP の wait_for_writing_request と、AI 記者の鍵の口）。待ち受けを書いてから、
  * 本人の頼みが来るまで interval ごとに見に行き、waitMs で空のまま返す（呼ぶ側はすぐに次を呼ぶ）。
  * リクエスト間で共有する状態は持たない（どの端末・どの接続から呼んでも、D1 の行だけで続きになる）。
+ * 止まるとき：頼みを受け取った・時間になった・呼んだ側が切れた（signal）・同じ下書きを後から別の呼び出しが待ち受けた・
+ * 接続の取り消しや在籍の終わりで guard が通らなくなった（refused）。1 人が同時に待ち受けられる下書きの数を超えたら busy。
  */
 export async function waitForRequest(
   store: OwnTurnStore,
@@ -322,51 +380,63 @@ export async function waitForRequest(
   options: { waitMs?: number; intervalMs?: number; signal?: AbortSignal } = {},
 ): Promise<
   | { ok: true; request: { id: string; prompt: string; parentId: string | null } | null }
-  | { ok: false }
+  | { ok: false; reason: 'busy' | 'refused' }
 > {
   const waitMs = options.waitMs ?? WRITING_CHAT_WAIT_MS;
   const intervalMs = options.intervalMs ?? 2500;
+  const waitId = crypto.randomUUID();
   const started = clock();
-  const listening = await store.listen({
-    accountId: o.accountId,
-    draftId: o.draftId,
-    guardSql: o.guardSql,
-    guardBinds: o.guardBinds(),
-    grantId: o.grantId,
-    agentName: o.agentName,
-    now: started,
-    until: started + waitMs,
-  });
-  if (!listening) return { ok: false };
+  const listen = (now: number, until: number) =>
+    store.listen({
+      accountId: o.accountId,
+      draftId: o.draftId,
+      guardSql: o.guardSql,
+      guardBinds: o.guardBinds(),
+      grantId: o.grantId,
+      agentName: o.agentName,
+      now,
+      until,
+      waitId,
+    });
+  const listening = await listen(started, started + waitMs);
+  if (listening !== 'ok') return { ok: false, reason: listening };
+  const release = () =>
+    store
+      .release({ accountId: o.accountId, draftId: o.draftId, waitId, now: clock() })
+      .catch(() => undefined);
   // 時計ではなく回数で区切る（呼び出しの長さが時計の進みに左右されない）。
   const ticks = Math.max(0, Math.floor(waitMs / intervalMs));
   for (let tick = 0; ; tick += 1) {
     const now = clock();
-    const request = await store.claim({
+    const state = await store.claim({
       accountId: o.accountId,
       draftId: o.draftId,
       guardSql: o.guardSql,
       guardBinds: o.guardBinds(),
       now,
       staleBefore: now - WRITING_CHAT_TAKE_MS,
+      waitId,
     });
-    if (request) {
+    if (state.request) {
       // 受け取ったら、この呼び出しの待ち受けはここで終わり（答えを書いている間は「受け取った頼み」で待ち受け中と見なす）。
-      await store
-        .listen({
-          accountId: o.accountId,
-          draftId: o.draftId,
-          guardSql: o.guardSql,
-          guardBinds: o.guardBinds(),
-          grantId: o.grantId,
-          agentName: o.agentName,
-          now,
-          until: now,
-        })
-        .catch(() => false);
-      return { ok: true, request };
+      await release();
+      return { ok: true, request: state.request };
     }
-    if (options.signal?.aborted || tick >= ticks) return { ok: true, request: null };
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    if (!state.live) return { ok: false, reason: 'refused' };
+    if (!state.mine) return { ok: true, request: null };
+    if (options.signal?.aborted) {
+      await release();
+      return { ok: true, request: null };
+    }
+    if (tick >= ticks) return { ok: true, request: null };
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(done, intervalMs);
+      function done() {
+        clearTimeout(timer);
+        options.signal?.removeEventListener('abort', done);
+        resolve();
+      }
+      options.signal?.addEventListener('abort', done, { once: true });
+    });
   }
 }

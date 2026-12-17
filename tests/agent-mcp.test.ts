@@ -187,9 +187,10 @@ beforeAll(async () => {
     'q',
     'r',
     's',
-    // 't' と 'u' は待ち受けの試験（時計を進めるので、ほかの試験と分ける）。
+    // 't' 'u' 'v' は待ち受けの試験（時計を進める・待ち受けの数を数えるので、ほかの試験と分ける）。
     't',
     'u',
+    'v',
   ])
     await db
       .prepare(
@@ -253,9 +254,10 @@ beforeAll(async () => {
     'q',
     'r',
     's',
-    // 't' と 'u' は待ち受けの試験（時計を進めるので、ほかの試験と分ける）。
+    // 't' 'u' 'v' は待ち受けの試験（時計を進める・待ち受けの数を数えるので、ほかの試験と分ける）。
     't',
     'u',
+    'v',
   ])
     users[who] = await call<Session>({ action: 'session', who });
   // "e" has a live session but no enrollment period (graduated / not yet declared).
@@ -3041,6 +3043,16 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
     expect(got.structuredContent).toMatchObject({
       draftId,
       request: { id: request.id, prompt: request.prompt, parentId: first.id },
+      // Claude Code hands the model the structured result, so it carries the article and the next step too.
+      article: { title: '架空の待ち受けの題', body: '## 作ったもの\n\n架空のアプリです。' },
+      recent: [
+        {
+          speaker: 'own_ai',
+          prompt: '架空のアプリを作りました。',
+          reply: '何がいちばん大変でしたか？',
+        },
+      ],
+      next: expect.stringContaining(`request_id: ${request.id}`),
       editUrl: `${ORIGIN}/drafts?chat=${draftId}`,
     });
     expect(got.content[0].text).toContain('## 今の記事');
@@ -3154,6 +3166,107 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
       }),
     });
     expect(JSON.parse(later!.body).result.structuredContent.request.id).toBe(dropped.id);
+  });
+
+  it('bounds the waits: 3 sessions per student, one taker per request, a later wait takes over, and a closed client or a revoked connection ends it at once', async () => {
+    const c = await connect('v');
+    const drafts: string[] = [];
+    for (let n = 0; n < 5; n += 1)
+      drafts.push(
+        (await tool(c.access_token, 'create_draft', { title: '架空の ' + n, body: 'b' }))
+          .structuredContent!.draft.id as string,
+      );
+    // 実時間で待つ呼び出し（2 秒・50ms ごと）と、1 回見て返すが 40 秒の待ち受けを残す呼び出し。
+    const SLOW = { waitMs: 2000, intervalMs: 50 };
+    const HELD = { waitMs: 40_000, intervalMs: 100_000 };
+    const wait = async (
+      args: Record<string, unknown>,
+      extra: { wait?: typeof SLOW; abortAfterMs?: number } = {},
+    ) => {
+      const started = Date.now();
+      const r = await call<Http>({
+        action: 'http',
+        url: ORIGIN + '/api/mcp',
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + c.access_token,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2025-06-18',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: ++rpcId,
+          method: 'tools/call',
+          params: { name: 'wait_for_writing_request', arguments: args },
+        }),
+        ...extra,
+      });
+      return {
+        status: r!.status,
+        result: r!.body ? JSON.parse(r!.body).result : null,
+        ms: Date.now() - started,
+      };
+    };
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    // Two sessions are held; a third waits in real time. A fourth is refused while those three wait.
+    for (const id of drafts.slice(0, 2))
+      expect((await wait({ draft_id: id }, { wait: HELD })).result.isError).toBeFalsy();
+    const third = wait({ draft_id: drafts[2] }, { wait: SLOW, abortAfterMs: 300 });
+    await sleep(100);
+    const busy = await wait({ draft_id: drafts[3] });
+    expect(busy.result.isError).toBe(true);
+    expect(busy.result.content[0].text).toContain('3 つのセッションまで');
+    // Waiting again on a session already waited on is not a new one.
+    expect((await wait({ draft_id: drafts[0] }, { wait: HELD })).result.isError).toBeFalsy();
+    // The client closing ends the wait before its 2 seconds, and frees the slot.
+    const closed = await third;
+    expect(closed.result.structuredContent).toMatchObject({ request: null });
+    expect(closed.ms).toBeLessThan(1500);
+    expect((await wait({ draft_id: drafts[3] })).result.isError).toBeFalsy();
+
+    // Two waits at once on one asked session: exactly one of them takes the request.
+    const target = drafts[4];
+    const asked = await ownRoute(users.v, target, {
+      method: 'POST',
+      body: { parentId: null, prompt: '架空の頼み' },
+    });
+    expect(asked!.status).toBe(200);
+    const requestId = JSON.parse(asked!.body).request.id;
+    const both = await Promise.all([wait({ draft_id: target }), wait({ draft_id: target })]);
+    expect(both.map((w) => w.result.structuredContent?.request?.id ?? null).sort()).toEqual(
+      [requestId, null].sort(),
+    );
+    expect(
+      await (
+        await mf.getD1Database('DB')
+      )
+        .prepare('SELECT taken_at_ms FROM writing_chat_requests WHERE id=?')
+        .bind(requestId)
+        .first(),
+    ).toEqual({ taken_at_ms: NOW });
+
+    // A later wait on the same session (another terminal, a reopened Claude) takes over at once.
+    const first = wait({ draft_id: target }, { wait: SLOW });
+    await sleep(150);
+    expect((await wait({ draft_id: target })).result.isError).toBeFalsy();
+    const replaced = await first;
+    expect(replaced.result.structuredContent).toMatchObject({ request: null });
+    expect(replaced.ms).toBeLessThan(1500);
+
+    // Revoking the connection during a wait stops it at the next look, not after the whole wait.
+    const revoked = wait({ draft_id: target }, { wait: SLOW });
+    await sleep(150);
+    await (
+      await mf.getD1Database('DB')
+    )
+      .prepare('UPDATE agent_grants SET revoked_at_ms=? WHERE account_id=?')
+      .bind(NOW, 'account-v')
+      .run();
+    const stopped = await revoked;
+    expect(stopped.status).toBe(401);
+    expect(stopped.ms).toBeLessThan(1500);
   });
 
   it("lists one's own sessions; never waits on, reads, asks or answers another student's session; refuses outside enrollment", async () => {

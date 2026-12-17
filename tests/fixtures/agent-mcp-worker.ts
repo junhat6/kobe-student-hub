@@ -23,6 +23,9 @@ export default {
       taste?: boolean;
       keyHash?: string;
       origin?: string;
+      // 待ち受けの長さ（既定は 1 回だけ見て返す）と、呼び出し側が切れるまでの時間（実時間）。
+      wait?: { waitMs: number; intervalMs: number };
+      abortAfterMs?: number;
     };
     const origin = 'https://app.example.invalid';
     const clock = () => i.now;
@@ -36,17 +39,21 @@ export default {
           { enrollment: i.enrollment },
         ),
       );
+    const abort = new AbortController();
+    if (i.abortAfterMs !== undefined) setTimeout(() => abort.abort(), i.abortAfterMs);
     const target = new Request(i.url ?? origin + '/private/x', {
       method: i.method ?? 'GET',
       headers: i.headers,
       body: i.body,
+      signal: abort.signal,
     });
+    const wait = i.wait ?? { waitMs: 0, intervalMs: 1 };
     if (i.action === 'http') {
       const response = await createAgentHandler(
         env.DB,
         origin,
         // 待ち受けは 1 回だけ見て返す（時計は固定なので、待つ長さは回数で決まる）。
-        { enabled: true, tasteEnabled: i.taste !== false, wait: { waitMs: 0, intervalMs: 1 } },
+        { enabled: true, tasteEnabled: i.taste !== false, wait },
         clock,
       )(target);
       if (!response) return Response.json(null);
@@ -73,7 +80,7 @@ export default {
         i.origin ?? origin,
         { NEWSROOM_KEY_SHA256: i.keyHash },
         clock,
-        { waitMs: 0, intervalMs: 1 },
+        wait,
       )(target);
       if (!response) return Response.json(null);
       return Response.json({

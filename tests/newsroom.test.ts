@@ -28,6 +28,7 @@ async function newsroom(
     keyHash?: string;
     now?: number;
     headers?: Record<string, string>;
+    wait?: { waitMs: number; intervalMs: number };
   } = {},
 ) {
   const headers: Record<string, string> = { ...init.headers };
@@ -41,6 +42,7 @@ async function newsroom(
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     keyHash: init.keyHash ?? KEY_HASH,
     ...(init.now ? { now: init.now } : {}),
+    ...(init.wait ? { wait: init.wait } : {}),
   });
   return { status: r!.status, json: r!.body ? JSON.parse(r!.body) : null, raw: r!.body };
 }
@@ -401,6 +403,30 @@ describe('書くセッションの待ち受け as the AI writer (DECISIONS 2026-
       404,
     );
     expect((await newsroom('/' + d.id + '/wait', { method: 'GET' })).status).toBe(405);
+  });
+  it('waits on at most 3 drafts at once (409 busy), and waiting again on a held one is not a new one', async () => {
+    const held = { waitMs: 40_000, intervalMs: 100_000 };
+    const ds = [];
+    for (let n = 0; n < 4; n += 1) ds.push(await create('待ち受けの上限 ' + n, '架空の本文'));
+    for (const d of ds.slice(0, 3))
+      expect(
+        (await newsroom('/' + d.id + '/wait', { method: 'POST', body: {}, wait: held })).status,
+      ).toBe(200);
+    const busy = await newsroom('/' + ds[3].id + '/wait', { method: 'POST', body: {} });
+    expect(busy.status).toBe(409);
+    expect(busy.json.error).toBe('busy');
+    expect(
+      (await newsroom('/' + ds[0].id + '/wait', { method: 'POST', body: {}, wait: held })).status,
+    ).toBe(200);
+    // ほかの試験の待ち受けに残さない。
+    await (
+      await db()
+    )
+      .prepare(
+        "UPDATE writing_chat_listeners SET until_ms=? WHERE owner_account_id='hub-ai-newsroom'",
+      )
+      .bind(NOW)
+      .run();
   });
 });
 

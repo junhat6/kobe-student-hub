@@ -516,9 +516,13 @@ export function createNewsroomHandler(
             agentName: agent.trim(),
           },
           clock,
-          wait,
+          { ...wait, signal: request.signal },
         );
-        if (!waited.ok) return error(404, 'not_found');
+        if (!waited.ok)
+          return error(
+            waited.reason === 'busy' ? 409 : 404,
+            waited.reason === 'busy' ? 'busy' : 'not_found',
+          );
         return json({ request: waited.request });
       }
       if (action === 'revise') {
