@@ -418,6 +418,34 @@ describe('書くセッションの一覧（DECISIONS 2026-12-17）', () => {
       (s: { draftId: string }) => s.draftId === d.id,
     );
     expect(row.published).toBe(published.contentId);
+    // A stopped publication (content hidden) is not offered as a link any more.
+    await (
+      await db()
+    )
+      .prepare(
+        'INSERT INTO article_publication_stops(content_id,owner_account_id,source_version,stopped_at_ms) SELECT content_id,owner_account_id,source_version,published_at_ms FROM article_publications WHERE content_id=?',
+      )
+      .bind(published.contentId)
+      .run();
+    const stopped = (await sessions(0)).value.sessions.find(
+      (s: { draftId: string }) => s.draftId === d.id,
+    );
+    expect(stopped.published).toBeNull();
+  });
+  it('ほかの人の下書きに自分の節を入れようとしても断られ、どちらの一覧にも出ない', async () => {
+    const others = await newDraft(1);
+    await expect(
+      (await db())
+        .prepare(
+          "INSERT INTO writing_chat_turns(id,draft_id,owner_account_id,parent_id,prompt,article,reply,edits,model,created_at_ms) VALUES(?,?,'account-0',NULL,'架空のなりすまし','','架空','{\"title\":\"\",\"tags\":[],\"sections\":[]}','m',?)",
+        )
+        .bind(crypto.randomUUID(), others, NOW)
+        .run(),
+    ).rejects.toThrow();
+    for (const n of [0, 1])
+      expect(
+        (await sessions(n)).value.sessions.map((s: { draftId: string }) => s.draftId),
+      ).not.toContain(others);
   });
   it('ログインしていなければ 401、GET 以外と問い合わせ付きは断る', async () => {
     const anon = await mf.dispatchFetch(O + '/api/private/writing-chat');
