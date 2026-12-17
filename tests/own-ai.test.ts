@@ -49,7 +49,10 @@ describe('connect your own AI: the shortest path per tool', () => {
   it('opens Claude with the start prompt filled in; the others copy it', () => {
     const prompt = ownAiStartPrompt('6b1e9c1a-1111-4aaa-8bbb-123456789012');
     expect(prompt).toContain('6b1e9c1a-1111-4aaa-8bbb-123456789012');
-    expect(prompt).toContain('add_writing_turn');
+    // 自分の AI に貼る 1 行：書くセッションを待ち受ける（DECISIONS 2026-12-17）。
+    expect(prompt).toBe(
+      'Kobe Student Hub の書くセッション 6b1e9c1a-1111-4aaa-8bbb-123456789012 を待ち受けて',
+    );
     const claude = tools.find((t) => t.id === 'claude')!.start(prompt);
     expect(claude).toEqual({
       href: 'https://claude.ai/new?q=' + encodeURIComponent(prompt),

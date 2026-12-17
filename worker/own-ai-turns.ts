@@ -1,5 +1,9 @@
 import {
+  WRITING_CHAT_FIRST_CHARS,
   WRITING_CHAT_LIMITS as L,
+  WRITING_CHAT_SESSIONS,
+  WRITING_CHAT_TAKE_MS,
+  WRITING_CHAT_WAIT_MS,
   pathTo,
   type ChatEdits,
   type ChatTurn,
@@ -35,11 +39,19 @@ export class OwnTurnStore {
     now: number;
     fields: { prompt: string; reply: string; edits: ChatEdits };
     parentId?: string | null;
+    /** 本人が Hub の画面から送った頼み（wait_for_writing_request で受け取ったもの）への答えなら、その id。 */
+    requestId?: string | null;
   }): Promise<
     | { ok: true; turn: ChatTurn }
     | {
         ok: false;
-        reason: 'unauthorized' | 'not_found' | 'parent_not_found' | 'chat_full' | 'daily_limit';
+        reason:
+          | 'unauthorized'
+          | 'not_found'
+          | 'parent_not_found'
+          | 'chat_full'
+          | 'daily_limit'
+          | 'request_closed';
       }
   > {
     const state = await this.db
@@ -70,9 +82,10 @@ export class OwnTurnStore {
       article: { title: row.title, tags: [], body: row.body },
     });
     const agentName = Array.from(o.agentName.trim()).slice(0, 100).join('') || '自分の AI';
-    const inserted = await this.db
+    const requestId = o.requestId ?? null;
+    const insert = this.db
       .prepare(
-        `INSERT INTO writing_chat_turns(id,draft_id,owner_account_id,parent_id,prompt,article,reply,edits,model,created_at_ms,speaker,agent_name,grant_id) SELECT ?,?,?,?,?,?,?,?,'own-ai',?,'own',?,? WHERE ${o.guardSql} AND EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM writing_chat_turns x WHERE x.id=? AND x.draft_id=? AND x.owner_account_id=?)) AND (SELECT COUNT(*) FROM writing_chat_turns c WHERE c.draft_id=?)<? AND (SELECT count(*) FROM writing_chat_turns w WHERE w.owner_account_id=? AND w.speaker='own' AND w.created_at_ms>?)<? RETURNING created_at_ms`,
+        `INSERT INTO writing_chat_turns(id,draft_id,owner_account_id,parent_id,prompt,article,reply,edits,model,created_at_ms,speaker,agent_name,grant_id) SELECT ?,?,?,?,?,?,?,?,'own-ai',?,'own',?,? WHERE ${o.guardSql} AND EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM writing_chat_turns x WHERE x.id=? AND x.draft_id=? AND x.owner_account_id=?)) AND (SELECT COUNT(*) FROM writing_chat_turns c WHERE c.draft_id=?)<? AND (SELECT count(*) FROM writing_chat_turns w WHERE w.owner_account_id=? AND w.speaker='own' AND w.created_at_ms>?)<? AND (? IS NULL OR EXISTS(SELECT 1 FROM writing_chat_requests r WHERE r.id=? AND r.draft_id=? AND r.owner_account_id=? AND r.turn_id IS NULL AND r.withdrawn_at_ms IS NULL)) RETURNING created_at_ms`,
       )
       .bind(
         id,
@@ -98,9 +111,34 @@ export class OwnTurnStore {
         o.accountId,
         o.now - 86_400_000,
         L.ownTurnsPerDay,
-      )
-      .first<{ created_at_ms: number }>();
-    if (!inserted) return { ok: false, reason: 'unauthorized' };
+        requestId,
+        requestId,
+        o.draftId,
+        o.accountId,
+      );
+    // 頼みへの答えは、節を足すのと同じ取引で頼みに答えの節を結ぶ（取り下げ・二重の答えを断る）。
+    const inserted = requestId
+      ? ((
+          await this.db.batch<{ created_at_ms: number }>([
+            insert,
+            this.db
+              .prepare(
+                `UPDATE writing_chat_requests SET turn_id=? WHERE id=? AND draft_id=? AND owner_account_id=? AND turn_id IS NULL AND withdrawn_at_ms IS NULL AND EXISTS(SELECT 1 FROM writing_chat_turns t WHERE t.id=? AND t.draft_id=? AND t.owner_account_id=?) AND ${o.guardSql}`,
+              )
+              .bind(
+                id,
+                requestId,
+                o.draftId,
+                o.accountId,
+                id,
+                o.draftId,
+                o.accountId,
+                ...o.guardBinds,
+              ),
+          ])
+        )[0].results?.[0] ?? null)
+      : await insert.first<{ created_at_ms: number }>();
+    if (!inserted) return { ok: false, reason: requestId ? 'request_closed' : 'unauthorized' };
     return {
       ok: true,
       turn: {
@@ -113,6 +151,131 @@ export class OwnTurnStore {
         ...speakerOf({ speaker: 'own', agent_name: agentName }),
       },
     };
+  }
+
+  /**
+   * 本人が Hub の画面から送った頼み 1 つ（add_writing_turn の request_id）。答えの前に文と親を読む。
+   * 本人の下書きの頼みでなければ not_found、guard が通らなければ null。
+   */
+  async request(o: {
+    accountId: string;
+    draftId: string;
+    requestId: string;
+    guardSql: string;
+    guardBinds: unknown[];
+  }): Promise<{ prompt: string; parentId: string | null; open: boolean } | 'not_found' | null> {
+    const result = await this.db
+      .prepare(
+        `SELECT r.prompt,r.parent_id,r.turn_id,r.withdrawn_at_ms,r.id FROM (SELECT 1 WHERE ${o.guardSql}) authorized LEFT JOIN writing_chat_requests r ON r.id=? AND r.draft_id=? AND r.owner_account_id=?`,
+      )
+      .bind(...o.guardBinds, o.requestId, o.draftId, o.accountId)
+      .all<{
+        id: string | null;
+        prompt: string | null;
+        parent_id: string | null;
+        turn_id: string | null;
+        withdrawn_at_ms: number | null;
+      }>();
+    const row = result.results?.[0];
+    if (!row) return null;
+    if (row.id === null || row.prompt === null) return 'not_found';
+    return {
+      prompt: row.prompt,
+      parentId: row.parent_id,
+      open: row.turn_id === null && row.withdrawn_at_ms === null,
+    };
+  }
+
+  /** 待ち受けを書く（下書きごとに 1 行）。until は今の呼び出しが待つ終わり。本人の下書きでなければ false。 */
+  async listen(o: {
+    accountId: string;
+    draftId: string;
+    guardSql: string;
+    guardBinds: unknown[];
+    grantId: string | null;
+    agentName: string;
+    now: number;
+    until: number;
+  }): Promise<boolean> {
+    const agentName = Array.from(o.agentName.trim()).slice(0, 100).join('') || '自分の AI';
+    const row = await this.db
+      .prepare(
+        `INSERT INTO writing_chat_listeners(draft_id,owner_account_id,grant_id,agent_name,seen_at_ms,until_ms) SELECT ?,?,?,?,?,? WHERE ${o.guardSql} AND EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=? AND d.owner_account_id=?) ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id,agent_name=excluded.agent_name,seen_at_ms=excluded.seen_at_ms,until_ms=excluded.until_ms WHERE writing_chat_listeners.owner_account_id=excluded.owner_account_id RETURNING draft_id`,
+      )
+      .bind(
+        o.draftId,
+        o.accountId,
+        o.grantId,
+        agentName,
+        o.now,
+        o.until,
+        ...o.guardBinds,
+        o.draftId,
+        o.accountId,
+      )
+      .first<{ draft_id: string }>();
+    return row !== null;
+  }
+
+  /**
+   * 答えを待っている頼みのうち、いちばん古いものを受け取る（受け取った時刻を入れる）。
+   * 受け取ったまま staleBefore より前に答えが来なかった頼みは、もう一度渡す（待ち受けが切れた後の再開）。
+   */
+  async claim(o: {
+    accountId: string;
+    draftId: string;
+    guardSql: string;
+    guardBinds: unknown[];
+    now: number;
+    staleBefore: number;
+  }): Promise<{ id: string; prompt: string; parentId: string | null } | null> {
+    const row = await this.db
+      .prepare(
+        `UPDATE writing_chat_requests SET taken_at_ms=? WHERE id=(SELECT q.id FROM writing_chat_requests q WHERE q.draft_id=? AND q.owner_account_id=? AND q.turn_id IS NULL AND q.withdrawn_at_ms IS NULL AND (q.taken_at_ms IS NULL OR q.taken_at_ms<?) ORDER BY q.created_at_ms ASC,q.rowid ASC LIMIT 1) AND ${o.guardSql} RETURNING id,prompt,parent_id`,
+      )
+      .bind(o.now, o.draftId, o.accountId, o.staleBefore, ...o.guardBinds)
+      .first<{ id: string; prompt: string; parent_id: string | null }>();
+    return row ? { id: row.id, prompt: row.prompt, parentId: row.parent_id } : null;
+  }
+
+  /** 本人の書くセッション（会話のある下書き）を、最後に触った順に。画面の一覧（WritingChatStore.sessions）と同じ並び。 */
+  async sessions(o: { accountId: string; guardSql: string; guardBinds: unknown[] }): Promise<
+    | {
+        draftId: string;
+        title: string;
+        first: string;
+        lastAt: number;
+        published: string | null;
+      }[]
+    | null
+  > {
+    const result = await this.db
+      .prepare(
+        `SELECT s.* FROM (SELECT 1 WHERE ${o.guardSql}) authorized LEFT JOIN (SELECT d.id,d.title,d.updated_at_ms,(SELECT t.prompt FROM writing_chat_turns t WHERE t.draft_id=d.id AND t.owner_account_id=d.owner_account_id ORDER BY t.created_at_ms ASC,t.rowid ASC LIMIT 1) AS first_prompt,(SELECT MAX(t.created_at_ms) FROM writing_chat_turns t WHERE t.draft_id=d.id AND t.owner_account_id=d.owner_account_id) AS last_turn,(SELECT r.content_id FROM article_publications r JOIN content c ON c.id=r.content_id WHERE r.draft_id=d.id AND r.owner_account_id=d.owner_account_id AND c.kind='article' AND c.status='published') AS published FROM private_article_drafts d WHERE d.owner_account_id=?) s ON s.first_prompt IS NOT NULL ORDER BY MAX(s.updated_at_ms,s.last_turn) DESC,s.id ASC LIMIT ${WRITING_CHAT_SESSIONS}`,
+      )
+      .bind(...o.guardBinds, o.accountId)
+      .all<{
+        id: string | null;
+        title: string | null;
+        updated_at_ms: number | null;
+        first_prompt: string | null;
+        last_turn: number | null;
+        published: string | null;
+      }>();
+    const rows = result.results ?? [];
+    if (!rows.length) return null;
+    return rows
+      .filter((r) => r.id !== null && r.first_prompt !== null)
+      .map((r) => ({
+        draftId: r.id!,
+        title: r.title ?? '',
+        first:
+          Array.from(r.first_prompt!).length > WRITING_CHAT_FIRST_CHARS
+            ? Array.from(r.first_prompt!).slice(0, WRITING_CHAT_FIRST_CHARS).join('') + '…'
+            : r.first_prompt!,
+        lastAt: Math.max(r.updated_at_ms ?? 0, r.last_turn ?? 0),
+        published: r.published,
+      }));
   }
 
   /** 自分の AI に返す会話（根から turnId の節までの道。省けばいちばん新しい節まで）。turnId が無ければ turn_not_found。 */
@@ -137,5 +300,73 @@ export class OwnTurnStore {
       return turns.some((t) => t.id === o.turnId) ? pathTo(turns, o.turnId) : 'turn_not_found';
     const last = turns[turns.length - 1];
     return last ? pathTo(turns, last.id) : [];
+  }
+}
+
+/**
+ * 自分の AI の待ち受け（MCP の wait_for_writing_request と、AI 記者の鍵の口）。待ち受けを書いてから、
+ * 本人の頼みが来るまで interval ごとに見に行き、waitMs で空のまま返す（呼ぶ側はすぐに次を呼ぶ）。
+ * リクエスト間で共有する状態は持たない（どの端末・どの接続から呼んでも、D1 の行だけで続きになる）。
+ */
+export async function waitForRequest(
+  store: OwnTurnStore,
+  o: {
+    accountId: string;
+    draftId: string;
+    guardSql: string;
+    guardBinds: () => unknown[];
+    grantId: string | null;
+    agentName: string;
+  },
+  clock: () => number,
+  options: { waitMs?: number; intervalMs?: number; signal?: AbortSignal } = {},
+): Promise<
+  | { ok: true; request: { id: string; prompt: string; parentId: string | null } | null }
+  | { ok: false }
+> {
+  const waitMs = options.waitMs ?? WRITING_CHAT_WAIT_MS;
+  const intervalMs = options.intervalMs ?? 2500;
+  const started = clock();
+  const listening = await store.listen({
+    accountId: o.accountId,
+    draftId: o.draftId,
+    guardSql: o.guardSql,
+    guardBinds: o.guardBinds(),
+    grantId: o.grantId,
+    agentName: o.agentName,
+    now: started,
+    until: started + waitMs,
+  });
+  if (!listening) return { ok: false };
+  // 時計ではなく回数で区切る（呼び出しの長さが時計の進みに左右されない）。
+  const ticks = Math.max(0, Math.floor(waitMs / intervalMs));
+  for (let tick = 0; ; tick += 1) {
+    const now = clock();
+    const request = await store.claim({
+      accountId: o.accountId,
+      draftId: o.draftId,
+      guardSql: o.guardSql,
+      guardBinds: o.guardBinds(),
+      now,
+      staleBefore: now - WRITING_CHAT_TAKE_MS,
+    });
+    if (request) {
+      // 受け取ったら、この呼び出しの待ち受けはここで終わり（答えを書いている間は「受け取った頼み」で待ち受け中と見なす）。
+      await store
+        .listen({
+          accountId: o.accountId,
+          draftId: o.draftId,
+          guardSql: o.guardSql,
+          guardBinds: o.guardBinds(),
+          grantId: o.grantId,
+          agentName: o.agentName,
+          now,
+          until: now,
+        })
+        .catch(() => false);
+      return { ok: true, request };
+    }
+    if (options.signal?.aborted || tick >= ticks) return { ok: true, request: null };
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 }

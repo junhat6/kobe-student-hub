@@ -45,7 +45,8 @@ export default {
       const response = await createAgentHandler(
         env.DB,
         origin,
-        { enabled: true, tasteEnabled: i.taste !== false },
+        // 待ち受けは 1 回だけ見て返す（時計は固定なので、待つ長さは回数で決まる）。
+        { enabled: true, tasteEnabled: i.taste !== false, wait: { waitMs: 0, intervalMs: 1 } },
         clock,
       )(target);
       if (!response) return Response.json(null);
@@ -72,6 +73,7 @@ export default {
         i.origin ?? origin,
         { NEWSROOM_KEY_SHA256: i.keyHash },
         clock,
+        { waitMs: 0, intervalMs: 1 },
       )(target);
       if (!response) return Response.json(null);
       return Response.json({

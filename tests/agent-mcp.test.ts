@@ -187,6 +187,9 @@ beforeAll(async () => {
     'q',
     'r',
     's',
+    // 't' と 'u' は待ち受けの試験（時計を進めるので、ほかの試験と分ける）。
+    't',
+    'u',
   ])
     await db
       .prepare(
@@ -250,6 +253,9 @@ beforeAll(async () => {
     'q',
     'r',
     's',
+    // 't' と 'u' は待ち受けの試験（時計を進めるので、ほかの試験と分ける）。
+    't',
+    'u',
   ])
     users[who] = await call<Session>({ action: 'session', who });
   // "e" has a live session but no enrollment period (graduated / not yet declared).
@@ -627,12 +633,14 @@ describe('MCP tools as the connected student', () => {
       'list_my_projects',
       'list_recent_articles',
       'list_recent_projects',
+      'list_writing_sessions',
       'publish_draft',
       'replace_my_taste',
       'search_public',
       'update_draft',
       'update_project_draft',
       'update_published_article',
+      'wait_for_writing_request',
     ]);
     const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' };
     const stateless = await rpc(
@@ -2953,5 +2961,333 @@ describe('AI と話して書く through MCP: the connected AI adds turns and pro
         .bind(draftId)
         .first<{ n: number }>())!.n,
     ).toBe(0);
+  });
+});
+
+// 書くセッションを自分の AI が待ち受ける（DECISIONS 2026-12-17「自分の AI でも書くセッションを続ける」）。
+// 本人は Hub の画面の入力欄から頼み、自分の AI は wait_for_writing_request で受け取って add_writing_turn（request_id）で答える。
+// 文はすべて架空。fixture の待ち受けは 1 回見て返す（時計は固定）。
+const ownRoute = (
+  s: Session,
+  draftId: string,
+  init: { method?: string; body?: unknown; requestId?: string; now?: number; query?: string } = {},
+) =>
+  call<Http>({
+    action: 'writingChat',
+    url:
+      ORIGIN +
+      '/api/private/writing-chat/' +
+      draftId +
+      '/own' +
+      (init.requestId ? '/' + init.requestId : '') +
+      (init.query ?? ''),
+    method: init.method ?? 'GET',
+    headers: browser(s, (init.method ?? 'GET') !== 'GET'),
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    ...(init.now !== undefined ? { now: init.now } : {}),
+  });
+const ownState = async (s: Session, draftId: string, now?: number) =>
+  JSON.parse((await ownRoute(s, draftId, now === undefined ? {} : { now }))!.body);
+describe('書くセッションを自分の AI が待ち受ける (DECISIONS 2026-12-17)', () => {
+  it('the screen asks, the waiting AI receives it with the article, answers with request_id, and the screen sees who is waiting', async () => {
+    const c = await connect('t');
+    const created = await tool(c.access_token, 'create_draft', {
+      title: '架空の待ち受けの題',
+      body: '## 作ったもの\n\n架空のアプリです。',
+    });
+    const draftId = created.structuredContent!.draft.id as string;
+    expect(await ownState(users.t, draftId)).toEqual({ agent: null, requests: [] });
+    const first = (
+      await tool(c.access_token, 'add_writing_turn', {
+        draft_id: draftId,
+        prompt: '架空のアプリを作りました。',
+        reply: '何がいちばん大変でしたか？',
+      })
+    ).structuredContent!.turn;
+
+    // Waiting with nothing asked comes back empty, and the screen shows the AI as waiting.
+    const idle = await tool(c.access_token, 'wait_for_writing_request', { draft_id: draftId });
+    expect(idle.isError).toBeFalsy();
+    expect(idle.structuredContent).toMatchObject({ draftId, request: null });
+    expect(idle.content[0].text).toContain('もう一度呼んで');
+    expect(await ownState(users.t, draftId)).toEqual({
+      agent: { name: 'Claude Code', waiting: true },
+      requests: [],
+    });
+
+    // The student asks from the screen; a second ask waits until the first is answered.
+    const asked = await ownRoute(users.t, draftId, {
+      method: 'POST',
+      body: { parentId: first.id, prompt: '架空の頼み：工夫の節を足して' },
+    });
+    expect(asked!.status).toBe(200);
+    const request = JSON.parse(asked!.body).request;
+    expect(request).toMatchObject({
+      parentId: first.id,
+      prompt: '架空の頼み：工夫の節を足して',
+      taken: false,
+    });
+    expect(
+      (await ownRoute(users.t, draftId, {
+        method: 'POST',
+        body: { parentId: null, prompt: '架空のもう 1 つ' },
+      }))!.status,
+    ).toBe(409);
+
+    // Without draft_id the AI waits on the latest session, and receives the request with the
+    // article and the recent conversation, so it can continue on another device as well.
+    const got = await tool(c.access_token, 'wait_for_writing_request', {});
+    expect(got.isError).toBeFalsy();
+    expect(got.structuredContent).toMatchObject({
+      draftId,
+      request: { id: request.id, prompt: request.prompt, parentId: first.id },
+      editUrl: `${ORIGIN}/drafts?chat=${draftId}`,
+    });
+    expect(got.content[0].text).toContain('## 今の記事');
+    expect(got.content[0].text).toContain('架空のアプリです。');
+    expect(got.content[0].text).toContain('本人：架空のアプリを作りました。');
+    expect(got.content[0].text).toContain(`request_id: ${request.id}`);
+    const taken = await ownState(users.t, draftId);
+    expect(taken.requests).toEqual([{ ...request, taken: true }]);
+    expect(taken.agent.waiting).toBe(true);
+    // While it is being answered, nothing else is handed out.
+    expect(
+      (await tool(c.access_token, 'wait_for_writing_request', { draft_id: draftId }))
+        .structuredContent!.request,
+    ).toBeNull();
+
+    // The answer keeps the student's words and grows from the turn they asked from.
+    const answer = await tool(c.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      request_id: request.id,
+      reply: '工夫の節を足しました。',
+      sections: [{ heading: '工夫', body: '架空の工夫です。' }],
+    });
+    expect(answer.isError).toBeFalsy();
+    expect(answer.content[0].text).toContain('wait_for_writing_request');
+    expect(answer.structuredContent!.turn.parentId).toBe(first.id);
+    const turns = JSON.parse((await writingChat(users.t, draftId))!.body).turns;
+    expect(turns.at(-1)).toMatchObject({
+      id: answer.structuredContent!.turn.id,
+      prompt: '架空の頼み：工夫の節を足して',
+      reply: '工夫の節を足しました。',
+      speaker: 'own',
+    });
+    expect((await ownState(users.t, draftId)).requests).toEqual([]);
+    // The same request cannot be answered twice.
+    const again = await tool(c.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      request_id: request.id,
+      reply: '架空',
+    });
+    expect(again.isError).toBe(true);
+    expect(again.content[0].text).toContain('もう答えがある');
+    expect(JSON.parse((await writingChat(users.t, draftId))!.body).turns).toHaveLength(2);
+    // Some time after the last call without another, it is shown as away (the clock moves last).
+    expect((await ownState(users.t, draftId, NOW + 31_000)).agent).toEqual({
+      name: 'Claude Code',
+      waiting: false,
+    });
+  });
+
+  it('a request is kept while the AI is away: the student hands it to the Hub AI, or the AI gets it again after reopening', async () => {
+    const c = await connect('u');
+    const draftId = (await tool(c.access_token, 'create_draft', { title: '架空', body: '架空' }))
+      .structuredContent!.draft.id as string;
+    const ask = async (prompt: string) =>
+      JSON.parse(
+        (await ownRoute(users.u, draftId, { method: 'POST', body: { parentId: null, prompt } }))!
+          .body,
+      ).request as { id: string };
+    // Handing over: the request comes back to the screen to send to the Hub AI, and is closed for the AI.
+    const handed = await ask('架空の頼み 1');
+    const back = await ownRoute(users.u, draftId, { method: 'DELETE', requestId: handed.id });
+    expect(back!.status).toBe(200);
+    expect(JSON.parse(back!.body)).toEqual({ prompt: '架空の頼み 1', parentId: null });
+    expect((await ownState(users.u, draftId)).requests).toEqual([]);
+    const late = await tool(c.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      request_id: handed.id,
+      reply: '架空',
+    });
+    expect(late.isError).toBe(true);
+    expect(late.content[0].text).toContain('Hub の AI に頼み直しました');
+    expect(
+      (await ownRoute(users.u, draftId, { method: 'DELETE', requestId: handed.id }))!.status,
+    ).toBe(404);
+    const db = await mf.getD1Database('DB');
+    // The row stays (withdrawn, not deleted).
+    expect(
+      await db
+        .prepare(
+          'SELECT prompt,turn_id,withdrawn_at_ms IS NOT NULL AS withdrawn FROM writing_chat_requests WHERE id=?',
+        )
+        .bind(handed.id)
+        .first(),
+    ).toEqual({ prompt: '架空の頼み 1', turn_id: null, withdrawn: 1 });
+
+    // The AI took a request and was closed before answering: after a while, the next wait gets it again.
+    const dropped = await ask('架空の頼み 2');
+    expect(
+      (await tool(c.access_token, 'wait_for_writing_request', { draft_id: draftId }))
+        .structuredContent!.request.id,
+    ).toBe(dropped.id);
+    const reopened = await rpc(c.access_token, 'tools/call', {
+      name: 'wait_for_writing_request',
+      arguments: { draft_id: draftId },
+    });
+    expect(reopened.json.result.structuredContent.request).toBeNull();
+    const later = await http('/api/mcp', {
+      method: 'POST',
+      now: NOW + 5 * 60_000 + 1,
+      headers: {
+        Authorization: 'Bearer ' + c.access_token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2025-06-18',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: ++rpcId,
+        method: 'tools/call',
+        params: { name: 'wait_for_writing_request', arguments: { draft_id: draftId } },
+      }),
+    });
+    expect(JSON.parse(later!.body).result.structuredContent.request.id).toBe(dropped.id);
+  });
+
+  it("lists one's own sessions; never waits on, reads, asks or answers another student's session; refuses outside enrollment", async () => {
+    const mine = await connect('r');
+    const other = await connect('m');
+    const draftId = (
+      await tool(mine.access_token, 'create_draft', { title: '架空の一覧の題', body: '架空' })
+    ).structuredContent!.draft.id as string;
+    const bare = (
+      await tool(mine.access_token, 'create_draft', { title: '会話の無い下書き', body: '架空' })
+    ).structuredContent!.draft.id as string;
+    await tool(mine.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      prompt: '架空の一言目',
+      reply: '架空の返事',
+    });
+    const list = await tool(mine.access_token, 'list_writing_sessions', {});
+    expect(list.isError).toBeFalsy();
+    const ids = list.structuredContent!.sessions.map((s: { draftId: string }) => s.draftId);
+    expect(ids).toContain(draftId);
+    expect(ids).not.toContain(bare);
+    expect(
+      list.structuredContent!.sessions.find((x: { draftId: string }) => x.draftId === draftId),
+    ).toEqual({
+      draftId,
+      title: '架空の一覧の題',
+      lastAt: NOW,
+      articleUrl: null,
+      editUrl: `${ORIGIN}/drafts?chat=${draftId}`,
+    });
+    expect(
+      (
+        await rpc(mine.access_token, 'tools/call', {
+          name: 'list_writing_sessions',
+          arguments: { x: 1 },
+        })
+      ).json.error,
+    ).toBeTruthy();
+    expect(
+      (await tool(other.access_token, 'list_writing_sessions', {})).structuredContent!.sessions,
+    ).toEqual([]);
+
+    // Another student's AI cannot wait on it, and their screen cannot read, ask or withdraw.
+    const theirs = await tool(other.access_token, 'wait_for_writing_request', {
+      draft_id: draftId,
+    });
+    expect(theirs.isError).toBe(true);
+    expect(theirs.content[0].text).toContain('見つかりません');
+    expect((await ownRoute(users.m, draftId))!.status).toBe(404);
+    expect(
+      (await ownRoute(users.m, draftId, {
+        method: 'POST',
+        body: { parentId: null, prompt: '架空' },
+      }))!.status,
+    ).toBe(404);
+    const request = JSON.parse(
+      (await ownRoute(users.r, draftId, {
+        method: 'POST',
+        body: { parentId: null, prompt: '架空の頼み' },
+      }))!.body,
+    ).request;
+    expect(
+      (await ownRoute(users.m, draftId, { method: 'DELETE', requestId: request.id }))!.status,
+    ).toBe(404);
+    const answer = await tool(other.access_token, 'add_writing_turn', {
+      draft_id: draftId,
+      request_id: request.id,
+      reply: '架空',
+    });
+    expect(answer.isError).toBe(true);
+    // The other student's own wait on their own (empty) account finds no session.
+    expect(
+      (await tool(other.access_token, 'wait_for_writing_request', {})).content[0].text,
+    ).toContain('待ち受ける書くセッションがありません');
+    const db = await mf.getD1Database('DB');
+    expect(
+      await db
+        .prepare('SELECT owner_account_id,grant_id FROM writing_chat_listeners WHERE draft_id=?')
+        .bind(draftId)
+        .first(),
+    ).toBeNull();
+    // Forged rows are refused by the triggers.
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO writing_chat_requests(id,draft_id,owner_account_id,prompt,created_at_ms) VALUES('00000000-0000-4000-8000-000000000001',?,'account-m','架空',1)",
+        )
+        .bind(draftId)
+        .run(),
+    ).rejects.toThrow(/unavailable/);
+    await expect(
+      db
+        .prepare("UPDATE writing_chat_requests SET prompt='書き換え' WHERE id=?")
+        .bind(request.id)
+        .run(),
+    ).rejects.toThrow(/unavailable/);
+    await expect(
+      db
+        .prepare(
+          "INSERT INTO writing_chat_listeners(draft_id,owner_account_id,agent_name,seen_at_ms,until_ms) VALUES(?,'account-m','架空',1,1)",
+        )
+        .bind(draftId)
+        .run(),
+    ).rejects.toThrow(/unavailable/);
+
+    // Outside enrollment the AI cannot wait (it would write the waiting row).
+    const outside = await connect('e');
+    const e = await tool(outside.access_token, 'wait_for_writing_request', { draft_id: draftId });
+    expect(e.isError).toBe(true);
+    expect(e.content[0].text).toContain('在籍期間');
+
+    // The screen's route: sign-in, methods and the exact shape.
+    expect(
+      (await call<Http>({
+        action: 'writingChat',
+        url: `${ORIGIN}/api/private/writing-chat/${draftId}/own`,
+      }))!.status,
+    ).toBe(401);
+    const put = await ownRoute(users.r, draftId, { method: 'PUT', body: {} });
+    expect(put!.status).toBe(405);
+    expect(put!.headers.allow).toBe('GET, POST');
+    expect((await ownRoute(users.r, draftId, { query: '?x=1' }))!.status).toBe(404);
+    expect(
+      (await ownRoute(users.r, draftId, {
+        method: 'POST',
+        body: { parentId: null, prompt: '架空', extra: 1 },
+      }))!.status,
+    ).toBe(422);
+    expect(
+      (await call<Http>({
+        action: 'writingChat',
+        url: `${ORIGIN}/api/private/writing-chat/${draftId}/own/x/y`,
+        headers: browser(users.r),
+      }))!.status,
+    ).toBe(404);
   });
 });

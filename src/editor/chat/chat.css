@@ -622,12 +622,11 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: 45%;
   margin-right: auto;
-  padding: 2px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -639,6 +638,42 @@
 .chat-who--hub {
   background: var(--accent-soft);
   color: var(--accent-deep);
+}
+/* 自分の AI の点：待ち受け中は緑で脈打ち、切れている・まだ待ち受けていない間は灰色。 */
+.chat-who-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #9aa5b1;
+}
+.chat-who[data-state='waiting'] .chat-who-dot {
+  background: #1a7f52;
+  animation: chat-who-pulse 1.6s ease-in-out infinite;
+}
+.chat-who[data-state='away'] {
+  background: var(--tint);
+  color: var(--ink-muted);
+}
+.chat-who-away {
+  font-weight: 500;
+}
+@keyframes chat-who-pulse {
+  50% {
+    box-shadow: 0 0 0 4px rgb(26 127 82 / 0.2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-who[data-state='waiting'] .chat-who-dot {
+    animation: none;
+  }
+}
+/* 自分の AI が受け取るのを待っている頼み（時計の印だけを足す。文字の濃さは変えない）。 */
+.chat-pending {
+  display: inline-flex;
+  margin-top: 2px;
+  float: right;
 }
 .chat-head-actions {
   display: inline-flex;
@@ -696,19 +731,36 @@
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
 }
-.chat-own-wait {
+/* 再開の 1 行（コピーして自分の AI に貼る）。切れている間とまだ待ち受けていない間だけ出す。 */
+.chat-own-resume {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  margin: 0;
-  color: #135c3b;
-  font-size: 13.5px;
 }
-.chat-own-actions {
+.chat-own-how {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+.chat-own-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid #b9dcc9;
+  border-radius: 10px;
+  background: #fff;
+}
+.chat-own-line code {
+  flex: 1;
+  min-width: 0;
+  color: #135c3b;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.chat-pane .chat-own-start {
+  align-self: flex-start;
 }
 .chat-pane .chat-own-start,
 .chat-pane .chat-own-copy {
@@ -933,9 +985,6 @@
 }
 
 /* 書くセッション（DECISIONS 2026-12-17）：これまでの会話。開いている間は会話の欄の代わりに出す。 */
-.chat-who[hidden] {
-  display: none;
-}
 .chat-pane[data-list] > :not(.chat-head, .chat-sessions) {
   display: none;
 }

@@ -339,6 +339,71 @@ describe('AI と話して書く as the AI writer (the production check of a conn
   });
 });
 
+describe('書くセッションの待ち受け as the AI writer (DECISIONS 2026-12-17)', () => {
+  it('waits on its own draft, receives the request sent from the screen, and answers it once', async () => {
+    const d = await create('待ち受けの記事', '架空の本文');
+    expect((await newsroom('/' + d.id + '/wait', { method: 'POST', body: {} })).json).toEqual({
+      request: null,
+    });
+    const listener = await (
+      await db()
+    )
+      .prepare(
+        'SELECT agent_name,grant_id,owner_account_id FROM writing_chat_listeners WHERE draft_id=?',
+      )
+      .bind(d.id)
+      .first();
+    expect(listener).toEqual({
+      agent_name: 'AI 記者の AI',
+      grant_id: null,
+      owner_account_id: 'hub-ai-newsroom',
+    });
+    // The screen (the AI writer's browser session) asked; inserted here as that route does.
+    const requestId = '00000000-0000-4000-8000-0000000000a1';
+    await (
+      await db()
+    )
+      .prepare(
+        "INSERT INTO writing_chat_requests(id,draft_id,owner_account_id,prompt,created_at_ms) VALUES(?,?,'hub-ai-newsroom','架空の頼み',?)",
+      )
+      .bind(requestId, d.id, NOW)
+      .run();
+    const got = await newsroom('/' + d.id + '/wait', {
+      method: 'POST',
+      body: { agent: 'Claude Code' },
+    });
+    expect(got.json).toEqual({ request: { id: requestId, prompt: '架空の頼み', parentId: null } });
+    const answer = await newsroom('/' + d.id + '/chat', {
+      method: 'POST',
+      body: { agent: 'Claude Code', requestId, reply: '架空の返事' },
+    });
+    expect(answer.status).toBe(201);
+    expect(
+      await (
+        await db()
+      )
+        .prepare(
+          'SELECT t.prompt,r.turn_id=t.id AS linked FROM writing_chat_requests r JOIN writing_chat_turns t ON t.id=r.turn_id WHERE r.id=?',
+        )
+        .bind(requestId)
+        .first(),
+    ).toEqual({ prompt: '架空の頼み', linked: 1 });
+    expect(
+      (
+        await newsroom('/' + d.id + '/chat', {
+          method: 'POST',
+          body: { requestId, reply: '二度目' },
+        })
+      ).json.error,
+    ).toBe('request_closed');
+    const student = '00000000-0000-4000-8000-000000000001';
+    expect((await newsroom('/' + student + '/wait', { method: 'POST', body: {} })).status).toBe(
+      404,
+    );
+    expect((await newsroom('/' + d.id + '/wait', { method: 'GET' })).status).toBe(405);
+  });
+});
+
 describe('publishing as the AI writer', () => {
   it('publishes under 「Hub の AI 記者」 with the 「AI が生成」 mark, then edits it in place', async () => {
     const d = await create('AI 記者の記事', '## はじめに\nハブで見つけた話題');

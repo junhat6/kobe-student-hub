@@ -96,9 +96,12 @@ export function ownAiTools(mcpUrl: string): OwnAiTool[] {
   ];
 }
 
-/** 自分の AI に最初に送る頼む文。下書きの ID で、どの会話に足すかを決める。 */
+/**
+ * 自分の AI に貼る 1 行（つないだ後の始め方と、切れた後の再開。DECISIONS 2026-12-17）。下書きの ID で書くセッションを決める。
+ * 自分の AI は MCP の wait_for_writing_request で待ち受け、本人は Hub の画面の入力欄から頼む。
+ */
 export function ownAiStartPrompt(draftId: string) {
-  return `Kobe Student Hub で記事を書くのを手伝ってください。下書き ${draftId} の「AI と話して書く」の続きです。get_writing_guide の「聞き役」を読んでから、私に 1 つずつ質問し、話すたびに add_writing_turn で会話と記事の提案を Hub に送ってください。`;
+  return `Kobe Student Hub の書くセッション ${draftId} を待ち受けて`;
 }
 
 /** 接続の名前（アプリが名乗ったもの）から、話し始めのリンクに使う道具を推し量る。分からなければ null。 */
