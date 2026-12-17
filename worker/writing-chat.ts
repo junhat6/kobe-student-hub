@@ -29,6 +29,7 @@ import {
   WRITING_CHAT_LIMITS as L,
   WRITING_CHAT_PATH,
   WRITING_CANVAS_LAYOUT_PATH,
+  WRITING_CHAT_OWN_PATH,
   WRITING_CHAT_FIRST_CHARS,
   WRITING_CHAT_SESSIONS,
   isChatEdits,
@@ -41,6 +42,7 @@ import {
 } from '../src/shared/writing-chat';
 import { LISTENER_RULES } from '../src/shared/interview-rules';
 import { createWritingCanvasRoute } from './writing-canvas';
+import { createOwnRequestRoute } from './writing-requests';
 
 type Proof = NonNullable<Awaited<ReturnType<SessionStore['storageAuthorization']>>>;
 export type Row = {
@@ -365,6 +367,7 @@ export function createWritingChatHandler(
   const usage = new AiAssistStore(db);
   const chats = new WritingChatStore(db);
   const layoutRoute = createWritingCanvasRoute(db, origin, clock);
+  const ownRoute = createOwnRequestRoute(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     // 書くセッションの一覧（DECISIONS 2026-12-17）：GET /api/private/writing-chat。本人のものだけ。
@@ -390,6 +393,14 @@ export function createWritingChatHandler(
     // キャンバスで動かしたカードの位置：/{draftId}/layout（GET・PUT）。
     if (rest.endsWith('/' + WRITING_CANVAS_LAYOUT_PATH))
       return layoutRoute(request, url, rest.slice(0, -WRITING_CANVAS_LAYOUT_PATH.length - 1));
+    // 自分の AI への頼みと待ち受けの様子：/{draftId}/own（GET・POST）、/{draftId}/own/{requestId}（DELETE）。
+    const own = rest.split('/');
+    if (own.length >= 2 && own[1] === WRITING_CHAT_OWN_PATH)
+      return own.length === 2
+        ? ownRoute(request, url, own[0], null)
+        : own.length === 3
+          ? ownRoute(request, url, own[0], own[2])
+          : error(404, 'not_found');
     const draftId = rest;
     // ?since=<ms> は GET だけ（自分の AI と話している間、画面が新しい節だけを読む）。
     const sinceMatch = /^\?since=(\d{1,15})$/.exec(url.search);

@@ -3,7 +3,12 @@ import {
   WRITING_CHAT_PATH,
   WRITING_CHAT_THREAD_BYTES,
   WRITING_CANVAS_LAYOUT_PATH,
+  WRITING_CHAT_OWN_PATH,
   isCanvasLayout,
+  isOwnRequest,
+  isOwnState,
+  type OwnRequest,
+  type OwnState,
   isChatId,
   type CanvasPositions,
   isChatSendResult,
@@ -100,6 +105,72 @@ export function createChatClient(csrfToken: string, fetcher: typeof fetch = fetc
         );
       if (!isChatSendResult(answer.value)) throw new AiAssistError('unavailable');
       return answer.value;
+    },
+    /** 自分の AI の待ち受けの様子と、答えを待つ頼み（DECISIONS 2026-12-17）。 */
+    async own(draftId: string, signal?: AbortSignal): Promise<OwnState> {
+      const answer = await readBoundedJsonResponse(`${url(draftId)}/${WRITING_CHAT_OWN_PATH}`, {
+        statuses: [200],
+        fetcher,
+        credentials: 'same-origin',
+        maxBytes: 16 * 1024,
+        ...(signal ? { signal } : {}),
+      }).catch(() => {
+        throw new AiAssistError('unavailable');
+      });
+      if (!isOwnState(answer.value)) throw new AiAssistError('unavailable');
+      return answer.value;
+    },
+    /** 自分の AI に頼む（自分の AI が待ち受けで受け取って答える）。答えを待つ頼みがあれば busy。 */
+    async ask(
+      draftId: string,
+      input: { parentId: string | null; prompt: string },
+    ): Promise<OwnRequest> {
+      let answer: { status: number; value: unknown };
+      try {
+        answer = await readBoundedJsonResponse(`${url(draftId)}/${WRITING_CHAT_OWN_PATH}`, {
+          statuses: [200, 409],
+          fetcher,
+          credentials: 'same-origin',
+          method: 'POST',
+          body: input,
+          csrf: csrfToken,
+          maxBytes: 16 * 1024,
+        });
+      } catch (error) {
+        const kind = error instanceof BoundedReadError ? error.kind : 'unavailable';
+        throw new AiAssistError(kind === 'signed-out' ? 'signed-out' : 'unavailable');
+      }
+      if (answer.status === 409) throw new AiAssistError('busy');
+      const value = answer.value as { request?: unknown } | null;
+      if (!value || !isOwnRequest(value.request)) throw new AiAssistError('unavailable');
+      return value.request;
+    },
+    /** 答えを待つ頼みを取り下げる（Hub の AI に頼み直す）。取り下げた頼みの文と親。もう答えがあれば null。 */
+    async withdraw(
+      draftId: string,
+      requestId: string,
+    ): Promise<{ prompt: string; parentId: string | null } | null> {
+      if (!isChatId(requestId)) return null;
+      const answer = await readBoundedJsonResponse(
+        `${url(draftId)}/${WRITING_CHAT_OWN_PATH}/${requestId}`,
+        {
+          statuses: [200, 404],
+          fetcher,
+          credentials: 'same-origin',
+          method: 'DELETE',
+          csrf: csrfToken,
+          maxBytes: 8 * 1024,
+        },
+      ).catch(() => {
+        throw new AiAssistError('unavailable');
+      });
+      const value = answer.value as { prompt?: unknown; parentId?: unknown } | null;
+      if (answer.status !== 200 || !value || typeof value.prompt !== 'string') return null;
+      return {
+        prompt: value.prompt,
+        parentId:
+          typeof value.parentId === 'string' && isChatId(value.parentId) ? value.parentId : null,
+      };
     },
     /** キャンバスで動かしたカードの位置（DECISIONS 2026-12-10）。読めなければ自動の位置のまま（空）。 */
     async readLayout(draftId: string, signal?: AbortSignal): Promise<CanvasPositions> {

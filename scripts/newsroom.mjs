@@ -19,6 +19,9 @@
 //       セッションは1時間で切れ、記事の下書きの口でしか使えない。Ctrl-C か1時間で、失効させてブラウザを閉じる。
 //   node scripts/newsroom.mjs logout                    AI 記者のブラウザのセッションを全部失効させる
 //   node scripts/newsroom.mjs chat --id <下書きID> --prompt "本人の発言" --reply "AI の返事" [--turn-file turn.json] [--agent "Claude Code"] [--parent <節ID>]
+//       画面から送られた頼みに答えるときは --prompt の代わりに --request <頼みID>（wait で受け取ったもの）。
+//   node scripts/newsroom.mjs wait --id <下書きID> [--agent "Claude Code"]
+//       書くセッションを待ち受ける（最長 40 秒。画面に「待ち受け中」と出る）。頼みが来たら {"id","prompt","parentId"} の 1 行、来なければ null。
 //       「AI と話して書く」の会話に、自分の AI の 1 往復（と記事への提案）を足す。MCP の add_writing_turn と同じ文。
 //       turn.json は {"title","tags","sections":[{"heading","body"}]} の提案（任意）。開いている画面に数秒で出る。
 //
@@ -393,15 +396,25 @@ async function main() {
       }
       return;
     }
+    case 'wait': {
+      // 書くセッションの待ち受け（MCP の wait_for_writing_request と同じ）。頼みが来たら JSON の 1 行、来なければ null。
+      const id = needId();
+      const waited = await api(origin, key, 'POST', `/${id}/wait`, {
+        ...(options.agent ? { agent: options.agent } : {}),
+      });
+      console.log(JSON.stringify(waited.request));
+      return;
+    }
     case 'chat': {
       const id = needId();
-      if (!options.prompt || !options.reply)
-        throw new Error('--prompt と --reply を指定してください');
+      if ((!options.prompt && !options.request) || !options.reply)
+        throw new Error('--prompt（頼みへの答えなら --request）と --reply を指定してください');
       const proposal = options['turn-file']
         ? JSON.parse(readFileSync(options['turn-file'], 'utf8'))
         : {};
       const turn = await api(origin, key, 'POST', `/${id}/chat`, {
-        prompt: options.prompt,
+        ...(options.prompt ? { prompt: options.prompt } : {}),
+        ...(options.request ? { requestId: options.request } : {}),
         reply: options.reply,
         ...(options.agent ? { agent: options.agent } : {}),
         ...(options.parent ? { parentId: options.parent } : {}),
@@ -419,7 +432,7 @@ async function main() {
     }
     default:
       fail(
-        `知らないコマンドです: ${command}（publish / draft / update / get / delete / chat / list / login / logout / setup-key）`,
+        `知らないコマンドです: ${command}（publish / draft / update / get / delete / chat / wait / list / login / logout / setup-key）`,
         2,
       );
   }

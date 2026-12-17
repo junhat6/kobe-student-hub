@@ -282,6 +282,7 @@ for (const f of [
   '0064_writing_chat_turns.sql',
   '0066_writing_chat_speaker.sql',
   '0067_writing_canvas_layout.sql',
+  '0068_writing_chat_requests.sql',
 ]) {
   const sql = readFileSync('migrations/' + f, 'utf8');
   const parts = sql.includes('-- @statement')

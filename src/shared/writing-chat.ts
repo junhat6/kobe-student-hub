@@ -104,6 +104,64 @@ export function isChatSessionList(v: unknown): v is { sessions: ChatSession[] } 
   );
 }
 
+/**
+ * 自分の AI が書くセッションを待ち受ける（DECISIONS 2026-12-17「自分の AI でも書くセッションを続ける」）。
+ * 自分の AI は MCP の wait_for_writing_request を呼び続けて、本人が Hub の画面から送った頼みを受け取る。
+ * 1 回の呼び出しは WRITING_CHAT_WAIT_MS 待って返り、すぐに次を呼ぶ。画面は最後の呼び出しの終わり＋猶予までを「待ち受け中」とする。
+ */
+export const WRITING_CHAT_OWN_PATH = 'own';
+/** 1 回の待ち受けの長さ（Codex の既定の道具の時間切れ 60 秒より短く）。 */
+export const WRITING_CHAT_WAIT_MS = 40_000;
+/** 呼び出しの間も待ち受け中と見なす長さ（頼みを受け取って答えを書いている間は WRITING_CHAT_TAKE_MS まで）。 */
+export const WRITING_CHAT_WAIT_GRACE_MS = 30_000;
+/** 受け取ったのに答えが来ない頼みを、もう一度渡せるようにするまでの長さ。 */
+export const WRITING_CHAT_TAKE_MS = 5 * 60_000;
+/** 1 つの下書きで答えを待てる頼みの数（Hub の AI と同じく、1 つずつ）。 */
+export const WRITING_CHAT_PENDING = 1;
+/** 1 つの下書きに置ける頼みの数（取り下げを含む）。 */
+export const WRITING_CHAT_REQUESTS = 200;
+export interface OwnRequest {
+  id: string;
+  parentId: string | null;
+  prompt: string;
+  createdAt: number;
+  /** 自分の AI が受け取って、答えを書いている。 */
+  taken: boolean;
+}
+export interface OwnState {
+  /** 最後に待ち受けた自分の AI。waiting は今も待ち受けているか。まだ一度も待ち受けていなければ null。 */
+  agent: { name: string; waiting: boolean } | null;
+  /** 答えを待っている頼み（古い順）。 */
+  requests: OwnRequest[];
+}
+export function isOwnRequest(v: unknown): v is OwnRequest {
+  return (
+    isObject(v) &&
+    exactKeys(v, ['id', 'parentId', 'prompt', 'createdAt', 'taken']) &&
+    isChatId(v.id) &&
+    (v.parentId === null || isChatId(v.parentId)) &&
+    aiText(v.prompt, L.prompt, 1) &&
+    typeof v.createdAt === 'number' &&
+    Number.isSafeInteger(v.createdAt) &&
+    v.createdAt >= 0 &&
+    typeof v.taken === 'boolean'
+  );
+}
+export function isOwnState(v: unknown): v is OwnState {
+  return (
+    isObject(v) &&
+    exactKeys(v, ['agent', 'requests']) &&
+    (v.agent === null ||
+      (isObject(v.agent) &&
+        exactKeys(v.agent, ['name', 'waiting']) &&
+        aiText(v.agent.name, L.agentName, 1) &&
+        typeof v.agent.waiting === 'boolean')) &&
+    Array.isArray(v.requests) &&
+    v.requests.length <= WRITING_CHAT_PENDING &&
+    v.requests.every(isOwnRequest)
+  );
+}
+
 export interface ChatSendInput {
   parentId: string | null;
   prompt: string;
@@ -137,6 +195,17 @@ export function parseChatSendInput(value: unknown): ChatSendInput | null {
     prompt,
     article: { title: article.title, tags: [...article.tags], body: article.body },
   };
+}
+
+/** 画面から自分の AI への頼み（POST /{draftId}/own）。 */
+export function parseOwnRequestInput(
+  value: unknown,
+): { parentId: string | null; prompt: string } | null {
+  if (!isObject(value) || !exactKeys(value, ['parentId', 'prompt'])) return null;
+  const { parentId, prompt } = value;
+  if (parentId !== null && !isChatId(parentId)) return null;
+  if (!aiText(prompt, L.prompt, 1)) return null;
+  return { parentId, prompt };
 }
 
 export function isChatEdits(v: unknown): v is ChatEdits {

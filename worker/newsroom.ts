@@ -12,7 +12,7 @@ import {
 import { hasVisibleCharacter } from '../src/project-input';
 import { NEWSROOM_ACCOUNT_ID } from './auth/newsroom-scope';
 import { NewsroomSessionStore } from './auth/newsroom-session';
-import { OwnTurnStore } from './own-ai-turns';
+import { OwnTurnStore, waitForRequest } from './own-ai-turns';
 import { isChatId, ownTurnFields } from '../src/shared/writing-chat';
 export { NEWSROOM_ACCOUNT_ID };
 
@@ -348,14 +348,20 @@ export class NewsroomStore {
   }
 }
 
+/** AI 記者の鍵の口で会話・頼みに触れてよいか（AI 記者のアカウントが生きている）。 */
+const NEWSROOM_GUARD = `EXISTS(SELECT 1 FROM private_accounts WHERE id='${NEWSROOM_ACCOUNT_ID}' AND status='active')`;
+
 /** /api/newsroom/articles の口。鍵の secret が無い・違う・origin が正しくないときは、何も読まずに断る。 */
 export function createNewsroomHandler(
   db: D1Database,
   origin: string,
   bindings: NewsroomBindings,
   clock: () => number = Date.now,
+  /** 待ち受けの長さと見に行く間隔（テストで短くする）。 */
+  wait?: { waitMs?: number; intervalMs?: number },
 ) {
   const store = new NewsroomStore(db, origin, clock);
+  const turns = new OwnTurnStore(db);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     const session = url.pathname === SESSION_PATH;
@@ -375,7 +381,13 @@ export function createNewsroomHandler(
     const id = rest[0];
     const action = rest[1];
     if (rest.length > 2 || (id !== undefined && !UUID.test(id))) return error(404, 'not_found');
-    if (action !== undefined && action !== 'publish' && action !== 'revise' && action !== 'chat')
+    if (
+      action !== undefined &&
+      action !== 'publish' &&
+      action !== 'revise' &&
+      action !== 'chat' &&
+      action !== 'wait'
+    )
       return error(404, 'not_found');
     const allowed =
       id === undefined ? ['GET', 'POST'] : action ? ['POST'] : ['GET', 'PUT', 'DELETE'];
@@ -413,6 +425,7 @@ export function createNewsroomHandler(
         // （MCP の add_writing_turn と同じ文。本番で「つないだ AI の会話が開いている画面に出る」を確かめる口）。
         const v = object(input.value, [
           'agent',
+          'requestId',
           'parentId',
           'prompt',
           'reply',
@@ -420,11 +433,34 @@ export function createNewsroomHandler(
           'tags',
           'sections',
         ]);
-        const fields = ownTurnFields(v);
         // キャンバスの枝：どの節の続きか（省けばいちばん新しい節）。MCP の add_writing_turn の parent_id と同じ。
-        const parentId = v.parentId ?? null;
-        if (parentId !== null && !isChatId(parentId))
-          throw new Invalid('parentId は会話の節の id にしてください。');
+        let parentId: string | null = null;
+        if (v.parentId !== undefined && v.parentId !== null) {
+          if (!isChatId(v.parentId)) throw new Invalid('parentId は会話の節の id にしてください。');
+          parentId = v.parentId;
+        }
+        // 画面から送られた頼みへの答え（MCP の add_writing_turn の request_id と同じ）。
+        let requestId: string | null = null;
+        if (v.requestId !== undefined && v.requestId !== null) {
+          if (!isChatId(v.requestId))
+            throw new Invalid('requestId は wait で受け取った頼みの id にしてください。');
+          requestId = v.requestId;
+        }
+        let prompt = v.prompt;
+        if (requestId) {
+          const asked = await turns.request({
+            accountId: NEWSROOM_ACCOUNT_ID,
+            draftId: id,
+            requestId,
+            guardSql: NEWSROOM_GUARD,
+            guardBinds: [],
+          });
+          if (asked === null || asked === 'not_found') return error(404, 'not_found');
+          if (!asked.open) return error(409, 'request_closed');
+          prompt = asked.prompt;
+          parentId = asked.parentId;
+        }
+        const fields = ownTurnFields({ ...v, prompt });
         if (typeof fields === 'string') throw new Invalid(fields);
         const agent = v.agent ?? 'AI 記者の AI';
         if (
@@ -434,16 +470,17 @@ export function createNewsroomHandler(
           !singleLine(agent)
         )
           throw new Invalid('agent は 1〜40 文字の 1 行にしてください。');
-        const result = await new OwnTurnStore(db).append({
+        const result = await turns.append({
           accountId: NEWSROOM_ACCOUNT_ID,
           draftId: id,
-          guardSql: `EXISTS(SELECT 1 FROM private_accounts WHERE id='${NEWSROOM_ACCOUNT_ID}' AND status='active')`,
+          guardSql: NEWSROOM_GUARD,
           guardBinds: [],
           agentName: agent.trim(),
           grantId: null,
           now: clock(),
           fields,
           parentId,
+          requestId,
         });
         return result.ok
           ? json({ turn: { id: result.turn.id, createdAt: result.turn.createdAt } }, 201)
@@ -455,6 +492,34 @@ export function createNewsroomHandler(
                 : 409,
               result.reason,
             );
+      }
+      if (action === 'wait') {
+        // 書くセッションの待ち受け（MCP の wait_for_writing_request と同じ）：運営の端末の AI が、AI 記者の下書きに
+        // 画面から送られた頼みを待つ。本番で「待ち受け中・切れている・再開」を AI 記者の下書きだけで確かめる口。
+        const v = object(input.value, ['agent']);
+        const agent = v.agent ?? 'AI 記者の AI';
+        if (
+          typeof agent !== 'string' ||
+          !hasVisibleCharacter(agent) ||
+          chars(agent) > 40 ||
+          !singleLine(agent)
+        )
+          throw new Invalid('agent は 1〜40 文字の 1 行にしてください。');
+        const waited = await waitForRequest(
+          turns,
+          {
+            accountId: NEWSROOM_ACCOUNT_ID,
+            draftId: id,
+            guardSql: NEWSROOM_GUARD,
+            guardBinds: () => [],
+            grantId: null,
+            agentName: agent.trim(),
+          },
+          clock,
+          wait,
+        );
+        if (!waited.ok) return error(404, 'not_found');
+        return json({ request: waited.request });
       }
       if (action === 'revise') {
         const v = object(input.value, ['title', 'body', 'expectedVersion']);

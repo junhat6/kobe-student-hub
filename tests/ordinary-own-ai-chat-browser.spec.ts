@@ -86,7 +86,7 @@ test('a student connects their own AI from the chat, talks with it, and the arti
   context,
   playwright,
 }, info) => {
-  test.setTimeout(120000);
+  test.setTimeout(240000);
   const mobile = info.project.name.includes('mobile');
   const agent = await playwright.request.newContext({ baseURL: ORIGIN, ignoreHTTPSErrors: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
@@ -167,11 +167,14 @@ test('a student connects their own AI from the chat, talks with it, and the arti
   await click(dialog.getByRole('button', { name: 'この AI で書き始める' }));
   await expect(dialog).toBeHidden();
   await expect(chat.locator('.chat-who')).toHaveText('Claude');
-  const start = chat.getByRole('link', { name: /Claude で話し始める/ });
+  const start = chat.getByRole('link', { name: /Claude で開く/ });
   await expect(start).toBeVisible({ timeout: 10000 });
   const href = new URL((await start.getAttribute('href'))!);
   expect(href.origin + href.pathname).toBe('https://claude.ai/new');
-  const draftId = /下書き ([0-9a-f-]{36}) /.exec(href.searchParams.get('q')!)![1];
+  const draftId = /セッション ([0-9a-f-]{36}) /.exec(href.searchParams.get('q')!)![1];
+  // The line to paste (the same one Claude gets filled in) is on screen, with a copy button.
+  const line = `Kobe Student Hub の書くセッション ${draftId} を待ち受けて`;
+  await expect(chat.locator('.chat-own-line code')).toHaveText(line);
   expect(await noHorizontalScroll(page)).toBe(true);
   if (process.env.AI_CHAT_MEASURE)
     console.log(
@@ -267,5 +270,65 @@ test('a student connects their own AI from the chat, talks with it, and the arti
   const axe = await new AxeBuilder({ page }).include('.chat-pane').analyze();
   expect(axe.violations).toEqual([]);
   expect(await noHorizontalScroll(page)).toBe(true);
+
+  // 9. 待ち受け (DECISIONS 2026-12-17): the student pastes the line into their AI, which waits on the session.
+  //    The screen shows it waiting; a request typed on screen reaches the AI, and its answer comes back.
+  const who = chat.locator('.chat-who');
+  await expect(who).toHaveAttribute('data-state', 'idle');
+  await chat.getByRole('button', { name: '再開の 1 行をコピー' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(line);
+  const waiting = mcp(agent, token, 'wait_for_writing_request', { draft_id: draftId });
+  await expect(who).toHaveAttribute('data-state', 'waiting', { timeout: 10000 });
+  await expect(chat.locator('.chat-own-line')).toHaveCount(0);
+  const field = page.getByLabel('AI への返事', { exact: true });
+  await field.fill('架空の頼み：遊び方の節を足してください。');
+  await field.press('Enter');
+  await expect(chat.locator('.chat-msg--pending')).toContainText('遊び方の節', {
+    timeout: 10000,
+  });
+  const got = (await waiting).structuredContent;
+  expect(got.request.prompt).toBe('架空の頼み：遊び方の節を足してください。');
+  await expect(chat.locator('.chat-msg--wait')).toBeVisible({ timeout: 10000 });
+  await shot(page, info, '05-own-ai-answering');
+  await mcp(agent, token, 'add_writing_turn', {
+    draft_id: draftId,
+    request_id: got.request.id,
+    reply: '遊び方の節を足しました。',
+    sections: [{ heading: '遊び方', body: '架空のピースを回して揃えます。' }],
+  });
+  await expect(chat).toContainText('遊び方の節を足しました。', { timeout: 10000 });
+  await expect(chat.locator('.chat-msg--pending')).toHaveCount(0);
+  if (mobile) await page.getByRole('button', { name: /^記事/ }).click();
+  await expect(page.getByRole('region', { name: 'Claude の提案' })).toBeVisible({
+    timeout: 15000,
+  });
+  await expectBody(body, /## 遊び方/);
+  if (mobile) await page.getByRole('button', { name: '会話', exact: true }).click();
+
+  // 10. The AI stops waiting (closed, or another device): the screen says so and shows the line to resume.
+  //     A request sent meanwhile is kept, and can go to the Hub AI instead.
+  await expect(who).toHaveAttribute('data-state', 'away', { timeout: 45000 });
+  await expect(who).toContainText('切れています');
+  await expect(chat.locator('.chat-own-line code')).toHaveText(line);
+  await field.fill('架空の頼み：まとめを書いてください。');
+  await field.press('Enter');
+  await expect(chat.locator('.chat-msg--pending')).toContainText('まとめ');
+  await expect(field).toBeDisabled();
+  await shot(page, info, '06-own-ai-away');
+  const axeAway = await new AxeBuilder({ page }).include('.chat-pane').analyze();
+  expect(axeAway.violations).toEqual([]);
+  expect(await noHorizontalScroll(page)).toBe(true);
+  await chat.getByRole('button', { name: 'Hub の AI に頼む' }).click();
+  await expect(who).toHaveText('Hub の AI');
+  await expect(chat.locator('.chat-msg--pending')).toHaveCount(0);
+  await expect(chat.locator('.chat-msg--ai').last().locator('.chat-speaker')).toHaveText(
+    'Hub の AI',
+    { timeout: 20000 },
+  );
+  // The AI resumes with the same line: the screen goes back to it, and the handed-over request is not sent again.
+  const resumed = mcp(agent, token, 'wait_for_writing_request', { draft_id: draftId });
+  await expect(who).toHaveAttribute('data-state', 'waiting', { timeout: 15000 });
+  await expect(who).toContainText('Claude');
+  expect((await resumed).structuredContent.request).toBeNull();
   await agent.dispose();
 });

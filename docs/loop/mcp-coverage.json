@@ -88,13 +88,15 @@
     },
     {
       "id": "draft.chat",
-      "label": "下書きの「AI と話して書く」の会話を読む・1 往復を足す（記事への提案つき）",
+      "label": "下書きの「AI と話して書く」の会話を読む・1 往復を足す（記事への提案つき）・書くセッションを選んで待ち受ける",
       "class": "mcp",
       "tool": [
         "get_writing_chat",
-        "add_writing_turn"
+        "add_writing_turn",
+        "list_writing_sessions",
+        "wait_for_writing_request"
       ],
-      "basis": "DECISIONS 2026-12-09「重い生成は利用者自身の AI」：本人がつないだ AI が会話を足し、提案は本人の画面で受け入れる／戻す。Hub の AI（Workers AI）はつないでいない人の代わり",
+      "basis": "DECISIONS 2026-12-09「重い生成は利用者自身の AI」：本人がつないだ AI が会話を足し、提案は本人の画面で受け入れる／戻す。Hub の AI（Workers AI）はつないでいない人の代わり。DECISIONS 2026-12-17「自分の AI でも書くセッションを続ける」：本人が画面から頼み、自分の AI が待ち受けて答える",
       "api": [
         "GET /api/private/writing-chat",
         "POST /api/private/writing-chat"

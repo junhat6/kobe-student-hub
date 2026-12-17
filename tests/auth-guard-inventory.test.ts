@@ -18,7 +18,13 @@ import {
 
 // 記事の下書きを書く文（DECISIONS 2026-12-09）：student の代わりに author（在籍中の学生か、Hub の AI 記者の1アカウント）。
 // ここに無い repository の student の文は、今までどおり AI 記者を通さない。
-const AUTHOR_FILES = new Set(['drafts', 'writing-chat', 'writing-canvas', 'ai-assist']);
+const AUTHOR_FILES = new Set([
+  'drafts',
+  'writing-chat',
+  'writing-canvas',
+  'writing-requests',
+  'ai-assist',
+]);
 
 // Independent action matrix: a stronger student guard would incorrectly block cleanup,
 // and a base-only guard would incorrectly permit new participation. Order is deliberate.
@@ -82,6 +88,16 @@ const inventory: Record<string, Inventory> = {
     private: {
       get: ['base'],
       put: ['student'],
+    },
+  },
+  // 自分の AI への頼み（DECISIONS 2026-12-17）：待ち受けの様子を読むのと、頼みを取り下げるのは本人のもの、
+  // 頼むのは参加（会話を足すのと同じ）。自分の AI の側の文は own-ai-turns.ts（接続の鍵で確かめる）。
+  'writing-requests': {
+    className: 'WritingRequestStore',
+    private: {
+      state: ['base'],
+      create: ['student'],
+      withdraw: ['base'],
     },
   },
   'ai-disclosures': {
@@ -676,11 +692,11 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 180 private SQL sites (127 base, 52 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 183 private SQL sites (129 base, 53 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(180);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(127);
-    expect(guards.filter((guard) => guard === 'student')).toHaveLength(52);
+    expect(guards).toHaveLength(183);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(129);
+    expect(guards.filter((guard) => guard === 'student')).toHaveLength(53);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(
       Object.values(inventory)
