@@ -114,7 +114,10 @@ export default {
     const target = url.searchParams.has('noai')
       ? new Request(ORIGIN + url.pathname, request)
       : request;
-    if (url.pathname.startsWith('/api/private/writing-chat/')) {
+    if (
+      url.pathname === '/api/private/writing-chat' ||
+      url.pathname.startsWith('/api/private/writing-chat/')
+    ) {
       const chat = await createWritingChatHandler(env.DB, ORIGIN, bindings, () => now)(target);
       return chat ?? new Response('not found', { status: 404 });
     }

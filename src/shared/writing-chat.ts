@@ -67,6 +67,43 @@ export interface ChatTurn {
   /** 自分の AI の名前（own のときだけ。アプリが名乗ったもので、Hub は確かめていない）。 */
   agent: string | null;
 }
+/**
+ * 書くセッション（DECISIONS 2026-12-17）：会話のある本人の下書き 1 つ。一覧は GET /api/private/writing-chat。
+ * 題が無ければ最初の一言を出す。lastAt は下書きの保存と会話の新しい方。published は公開中の記事の id。
+ */
+export interface ChatSession {
+  draftId: string;
+  title: string;
+  first: string;
+  lastAt: number;
+  published: string | null;
+}
+/** 一覧に出すセッションの数と、最初の一言の長さ。 */
+export const WRITING_CHAT_SESSIONS = 30;
+export const WRITING_CHAT_FIRST_CHARS = 60;
+export function isChatSessionList(v: unknown): v is { sessions: ChatSession[] } {
+  return (
+    isObject(v) &&
+    exactKeys(v, ['sessions']) &&
+    Array.isArray(v.sessions) &&
+    v.sessions.length <= WRITING_CHAT_SESSIONS &&
+    v.sessions.every(
+      (s) =>
+        isObject(s) &&
+        exactKeys(s, ['draftId', 'title', 'first', 'lastAt', 'published']) &&
+        isChatId(s.draftId) &&
+        typeof s.title === 'string' &&
+        Array.from(s.title).length <= L.title &&
+        typeof s.first === 'string' &&
+        Array.from(s.first).length <= WRITING_CHAT_FIRST_CHARS + 1 &&
+        typeof s.lastAt === 'number' &&
+        Number.isSafeInteger(s.lastAt) &&
+        s.lastAt >= 0 &&
+        (s.published === null || isChatId(s.published)),
+    )
+  );
+}
+
 export interface ChatSendInput {
   parentId: string | null;
   prompt: string;

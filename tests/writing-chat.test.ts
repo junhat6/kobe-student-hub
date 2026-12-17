@@ -348,6 +348,88 @@ describe('AI と話して書く（会話の API）', () => {
   });
 });
 
+describe('書くセッションの一覧（DECISIONS 2026-12-17）', () => {
+  const sessions = async (n = 0, method = 'GET') => {
+    const response = await mf.dispatchFetch(O + '/api/private/writing-chat', {
+      method,
+      headers: method === 'GET' ? { Cookie: h(n).Cookie } : h(n),
+    });
+    return { status: response.status, value: (await response.json()) as Record<string, any> };
+  };
+  it('本人の会話のある下書きだけを、最後に触った順に返す。ほかの人のものは出ない', async () => {
+    const quiet = await newDraft(0);
+    const talked = await fixture<{ id: string; version: number }>('draft', {
+      title: '架空の題',
+      body: '',
+    });
+    await say(talked.id, { parentId: null, prompt: '架空の 3D ゲームを作った', article });
+    const untitled = await newDraft(0);
+    await say(untitled, {
+      parentId: null,
+      prompt: 'とても長い架空の話'.repeat(20),
+      article,
+    });
+    const others = await newDraft(1);
+    await say(others, { parentId: null, prompt: '別の人の架空の話', article }, 1);
+    const mine = await sessions(0);
+    expect(mine.status).toBe(200);
+    const ids = mine.value.sessions.map((s: { draftId: string }) => s.draftId);
+    expect(ids).toContain(talked.id);
+    expect(ids).toContain(untitled);
+    expect(ids).not.toContain(quiet);
+    expect(ids).not.toContain(others);
+    const row = mine.value.sessions.find((s: { draftId: string }) => s.draftId === talked.id);
+    expect(row).toEqual({
+      draftId: talked.id,
+      title: '架空の題',
+      first: '架空の 3D ゲームを作った',
+      lastAt: NOW,
+      published: null,
+    });
+    const long = mine.value.sessions.find((s: { draftId: string }) => s.draftId === untitled);
+    expect(Array.from(long.first as string)).toHaveLength(61);
+    expect((long.first as string).endsWith('…')).toBe(true);
+    // The response carries no conversation beyond the first words, and nothing of the account.
+    expect(JSON.stringify(mine.value)).not.toContain('account-0');
+    expect(JSON.stringify(mine.value)).not.toContain('st.kobedenshi');
+    expect((await sessions(1)).value.sessions.map((s: { draftId: string }) => s.draftId)).toEqual(
+      expect.not.arrayContaining([talked.id, untitled]),
+    );
+  });
+  it('公開中のセッションは記事の id を返す', async () => {
+    const d = await fixture<{ id: string; version: number }>('draft', {
+      title: '架空の公開する題',
+      body: '架空の本文。',
+    });
+    await say(d.id, { parentId: null, prompt: '架空の作品を作った', article });
+    const published = await fixture<{ contentId: string }>('article-publish', {
+      id: d.id,
+      input: {
+        expectedVersion: d.version,
+        confirmPublic: true,
+        summary: '概要',
+        tags: [],
+        minutes: 1,
+        mediaIds: [],
+      },
+    });
+    expect(published.contentId).toBeTruthy();
+    const row = (await sessions(0)).value.sessions.find(
+      (s: { draftId: string }) => s.draftId === d.id,
+    );
+    expect(row.published).toBe(published.contentId);
+  });
+  it('ログインしていなければ 401、GET 以外と問い合わせ付きは断る', async () => {
+    const anon = await mf.dispatchFetch(O + '/api/private/writing-chat');
+    expect(anon.status).toBe(401);
+    expect((await sessions(0, 'POST')).status).toBe(405);
+    const query = await mf.dispatchFetch(O + '/api/private/writing-chat?all=1', {
+      headers: { Cookie: h(0).Cookie },
+    });
+    expect(query.status).toBe(404);
+  });
+});
+
 describe('記事への当て方と差分', () => {
   it('同じ見出しの節は置き換え、無ければ末尾に足し、ほかの部分とコードブロックには触れない', () => {
     const body = [

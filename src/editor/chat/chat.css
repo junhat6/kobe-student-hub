@@ -661,47 +661,12 @@
   color: #135c3b;
 }
 
-/* つなぐ前：自分の AI を先頭・目立つ側に、Hub の AI は控えめに。 */
-.chat-choose,
+/* 自分の AI の欄（Hub の AI へ戻る控えめな文字のボタンつき）。 */
 .chat-own {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 0 16px 16px;
-}
-.chat-choose-lead {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-weight: 600;
-}
-.chat-pane .chat-choose-own {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: 12px;
-  background: #1a7f52;
-  color: #fff;
-  text-align: left;
-}
-.chat-pane .chat-choose-own:hover {
-  background: #156b45;
-}
-.chat-choose-own span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.chat-choose-own strong {
-  font-size: 16px;
-}
-.chat-choose-own small {
-  font-size: 12.5px;
-  opacity: 0.9;
 }
 .chat-pane .chat-choose-hub,
 .chat-pane .chat-link-button {
@@ -965,4 +930,91 @@
   margin: 14px 0 0;
   color: var(--ink-muted);
   font-size: 12px;
+}
+
+/* 書くセッション（DECISIONS 2026-12-17）：これまでの会話。開いている間は会話の欄の代わりに出す。 */
+.chat-who[hidden] {
+  display: none;
+}
+.chat-pane[data-list] > :not(.chat-head, .chat-sessions) {
+  display: none;
+}
+.chat-sessions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chat-sessions-note {
+  margin: 8px 4px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.chat-sessions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-sessions-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.chat-pane .chat-session {
+  display: flex;
+  flex: 1;
+  justify-content: flex-start;
+  align-items: baseline;
+  overflow: hidden;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-pane .chat-session:hover {
+  background: var(--tint);
+}
+.chat-pane .chat-session[aria-current='true'] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.chat-session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.chat-session time {
+  flex: none;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.chat-pane .chat-session-published {
+  flex: none;
+  color: #135c3b;
+}
+.chat-pane .chat-restore {
+  min-width: 24px;
+  height: 24px;
+  margin-left: 2px;
 }

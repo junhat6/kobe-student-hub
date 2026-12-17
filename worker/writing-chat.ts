@@ -29,10 +29,13 @@ import {
   WRITING_CHAT_LIMITS as L,
   WRITING_CHAT_PATH,
   WRITING_CANVAS_LAYOUT_PATH,
+  WRITING_CHAT_FIRST_CHARS,
+  WRITING_CHAT_SESSIONS,
   isChatEdits,
   isChatId,
   parseChatSendInput,
   type ChatEdits,
+  type ChatSession,
   type ChatSendInput,
   type ChatTurn,
 } from '../src/shared/writing-chat';
@@ -104,6 +107,42 @@ export class WritingChatStore {
     if (!rows.length) return null;
     return rows.filter((r) => r.id !== null).map(turnOf);
   }
+  /**
+   * 本人の書くセッション（会話のある下書き）を、最後に触った順に返す（DECISIONS 2026-12-17）。セッションが切れていれば null。
+   * 公開中なら記事の id も返す（止めた記事は返さない）。卒業後も読める（下書きを読むのと同じ）。
+   */
+  async sessions(p: Proof): Promise<ChatSession[] | null> {
+    const result = await this.db
+      .prepare(
+        `SELECT s.* FROM (SELECT 1 WHERE ${live}) authorized LEFT JOIN (SELECT d.id,d.title,d.updated_at_ms,(SELECT t.prompt FROM writing_chat_turns t WHERE t.draft_id=d.id AND t.owner_account_id=d.owner_account_id ORDER BY t.created_at_ms ASC,t.rowid ASC LIMIT 1) AS first_prompt,(SELECT MAX(t.created_at_ms) FROM writing_chat_turns t WHERE t.draft_id=d.id AND t.owner_account_id=d.owner_account_id) AS last_turn,(SELECT r.content_id FROM article_publications r JOIN content c ON c.id=r.content_id WHERE r.draft_id=d.id AND r.owner_account_id=d.owner_account_id AND c.kind='article' AND c.status='published') AS published FROM private_article_drafts d WHERE d.owner_account_id=?) s ON s.first_prompt IS NOT NULL ORDER BY MAX(s.updated_at_ms,s.last_turn) DESC,s.id ASC LIMIT ${WRITING_CHAT_SESSIONS}`,
+      )
+      .bind(...binds(p), p.accountId)
+      .all<{
+        id: string | null;
+        title: string;
+        updated_at_ms: number;
+        first_prompt: string;
+        last_turn: number;
+        published: string | null;
+      }>();
+    const rows = result.results ?? [];
+    if (!rows.length) return null;
+    return rows
+      .filter((r) => r.id !== null)
+      .map((r) => {
+        const first = Array.from(r.first_prompt.replace(/\s+/g, ' ').trim());
+        return {
+          draftId: r.id!,
+          title: r.title,
+          first:
+            first.length > WRITING_CHAT_FIRST_CHARS
+              ? first.slice(0, WRITING_CHAT_FIRST_CHARS).join('') + '…'
+              : first.join(''),
+          lastAt: Math.max(r.updated_at_ms, r.last_turn),
+          published: isChatId(r.published) ? r.published : null,
+        };
+      });
+  }
   /** 節を 1 つ足す。在籍中の本人の下書きで、親が同じ下書きの節で、節の数が上限の内のときだけ。 */
   async append(
     p: Proof,
@@ -157,6 +196,7 @@ const RULES = [
   ...LISTENER_RULES.map((rule) => '- ' + rule),
   '- 本人が直しを頼んだときは、直した節だけを sections で返し、reply は直した内容を 1 文で伝えてから、必要なら 1 つだけ質問する。',
   '- 本人が雑談や関係のない話をしたら、sections は空にして、記事の話に戻す質問をする。',
+  '- 図を頼まれたら、その節の body に、行頭から始まる <svg> の簡単な図を入れる（viewBox を付け、幅 640 以下。rect・line・path・text だけを使い、script・外部の画像・リンクは使わない）。図の文字は本人の話にある言葉だけにする。',
 ].join('\n');
 
 const SCHEMA = {
@@ -176,7 +216,8 @@ const SCHEMA = {
   },
   required: ['reply', 'title', 'tags', 'sections'],
 };
-const MAX_TOKENS = 900;
+/** 図（SVG）を頼まれても JSON が途中で切れない長さ（DECISIONS 2026-12-17。1 回の最悪の見積もりは 25 neurons ほど増える）。 */
+const MAX_TOKENS = 1400;
 /** AI に渡す会話の長さ（根に近い古い節は落とす）。 */
 const HISTORY_TURNS = 6;
 const HISTORY_PROMPT_CHARS = 400;
@@ -326,6 +367,24 @@ export function createWritingChatHandler(
   const layoutRoute = createWritingCanvasRoute(db, origin, clock);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
+    // 書くセッションの一覧（DECISIONS 2026-12-17）：GET /api/private/writing-chat。本人のものだけ。
+    if (url.pathname === WRITING_CHAT_PATH) {
+      if (request.method !== 'GET') {
+        const response = error(405, 'method_not_allowed');
+        response.headers.set('Allow', 'GET');
+        return response;
+      }
+      if (url.search) return error(404, 'not_found');
+      if (!canonicalOrigin(origin)) return error(503, 'chat_unavailable');
+      try {
+        const proof = await sessions.storageAuthorization(request);
+        if (!proof) return error(401, 'authentication_required');
+        const found = await chats.sessions(proof);
+        return found ? reply({ sessions: found }) : error(401, 'authentication_required');
+      } catch {
+        return error(503, 'chat_unavailable');
+      }
+    }
     if (!url.pathname.startsWith(WRITING_CHAT_PATH + '/')) return null;
     const rest = url.pathname.slice(WRITING_CHAT_PATH.length + 1);
     // キャンバスで動かしたカードの位置：/{draftId}/layout（GET・PUT）。

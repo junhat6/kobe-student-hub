@@ -8,6 +8,8 @@ import {
   type CanvasPositions,
   isChatSendResult,
   isChatThread,
+  isChatSessionList,
+  type ChatSession,
   type ChatSendInput,
   type ChatSendResult,
   type ChatTurn,
@@ -24,6 +26,24 @@ export function createChatClient(csrfToken: string, fetcher: typeof fetch = fetc
     return `${WRITING_CHAT_PATH}/${draftId}`;
   };
   return {
+    /** 本人の書くセッション（会話のある下書き）。最後に触った順（DECISIONS 2026-12-17）。 */
+    async sessions(signal?: AbortSignal): Promise<ChatSession[]> {
+      const answer = await readBoundedJsonResponse(WRITING_CHAT_PATH, {
+        statuses: [200],
+        fetcher,
+        credentials: 'same-origin',
+        maxBytes: 64 * 1024,
+        ...(signal ? { signal } : {}),
+      }).catch((error) => {
+        throw new AiAssistError(
+          error instanceof BoundedReadError && error.kind === 'signed-out'
+            ? 'signed-out'
+            : 'unavailable',
+        );
+      });
+      if (!isChatSessionList(answer.value)) throw new AiAssistError('unavailable');
+      return answer.value.sessions;
+    },
     /** since があれば、その時刻以降に足された節だけ（自分の AI と話している間、新しい節を見に行く）。 */
     async read(draftId: string, signal?: AbortSignal, since?: number): Promise<ChatTurn[]> {
       const path =

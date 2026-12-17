@@ -68,10 +68,12 @@ const inventory: Record<string, Inventory> = {
   // The public lookup returns only the level of ids already read through the public bounds.
   // AI と話して書く (DECISIONS 2026-12-09): reading one's own draft conversation is the owner's;
   // adding a turn is participation, rechecked with the draft's ownership in the insert itself.
+  // The list of one's own writing sessions (DECISIONS 2026-12-17) is the owner's reading, like drafts.
   'writing-chat': {
     className: 'WritingChatStore',
     private: {
       list: ['base'],
+      sessions: ['base'],
       append: ['student'],
     },
   },
@@ -674,10 +676,10 @@ describe('independent private SQL guard inventory', () => {
     );
     expect(privileged).toEqual({ decide: 1, purge: 5 });
   });
-  it('inventory is exactly 179 private SQL sites (126 base, 52 student, one explicit choice) and 32 public sites', () => {
+  it('inventory is exactly 180 private SQL sites (127 base, 52 student, one explicit choice) and 32 public sites', () => {
     const guards = Object.values(inventory).flatMap((item) => Object.values(item.private).flat());
-    expect(guards).toHaveLength(179);
-    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(126);
+    expect(guards).toHaveLength(180);
+    expect(guards.filter((guard) => guard.startsWith('base'))).toHaveLength(127);
     expect(guards.filter((guard) => guard === 'student')).toHaveLength(52);
     expect(guards.filter((guard) => guard === 'profile-choice')).toHaveLength(1);
     expect(

@@ -113,7 +113,8 @@ export function createOrdinaryDraftHandler(
   return async (request: Request): Promise<Response | null> => {
     const path = new URL(request.url).pathname;
     if (path.startsWith(AI_ASSIST_PATH + '/')) return aiAssist(request);
-    if (path.startsWith(WRITING_CHAT_PATH + '/')) return writingChat(request);
+    if (path === WRITING_CHAT_PATH || path.startsWith(WRITING_CHAT_PATH + '/'))
+      return writingChat(request);
     if (path === '/api/search')
       return handleSearch(request, db, origin, options.search ?? {}, options.waitUntil);
     if (path === OWN_TASTE_PATH || path === SHARED_TASTE_PATH) return taste(request);

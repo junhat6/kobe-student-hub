@@ -41,7 +41,8 @@ async function startChat(page: Page) {
   await page.getByRole('button', { name: '書く' }).click();
   await page.getByRole('menuitem').first().click();
   const chat = page.getByRole('region', { name: 'AI との会話' });
-  await chat.getByRole('button', { name: 'つながずに Hub の AI で試す（1 日の上限あり）' }).click();
+  // Hub の AI が既定（DECISIONS 2026-12-17）：開けばすぐ入力欄から話せる。
+  await expect(page.getByLabel('AI への返事', { exact: true })).toBeVisible();
   return chat;
 }
 async function answer(page: Page, words: string) {
