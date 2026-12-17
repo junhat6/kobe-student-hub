@@ -12,6 +12,7 @@ import {
 } from '../../shared/writing-chat';
 import type { ChatClient } from './chat-client';
 import ConnectDialog from './ConnectDialog';
+import ChatSessions from './ChatSessions';
 import { ownAiStartPrompt, ownAiTools, type OwnAiToolId } from './own-ai-tools';
 import './chat.css';
 
@@ -19,8 +20,10 @@ import './chat.css';
  * 「AI と話して書く」の会話の欄（DECISIONS 2026-12-09）。型：ChatGPT・Claude のチャット欄と、
  * Notion AI の「書きながら頼む」。AI は 1 回に 1 つだけ聞き、答えから右の記事を育てる。
  *
- * - 話す AI は 2 つ。基本は「自分の AI」（本人のサブスクの AI。MCP の add_writing_turn で会話と提案が届く）。
- *   つないでいない人の代わりに「Hub の AI」（Workers AI、1 日の上限あり）。最初の選択は自分の AI を先頭に出す。
+ * - 話す AI は 2 つ。基本は「Hub の AI」（Workers AI、1 日の上限あり）で、開けばすぐ入力欄から話せる（DECISIONS 2026-12-17）。
+ *   「自分の AI」（本人のサブスクの AI。MCP の add_writing_turn で会話と提案が届く）はつなぐボタンから選べる。
+ * - 1 つの下書きの会話が 1 つの書くセッション。見出しの「これまでの会話」から前のセッションを開き、「新しく書く」で始め直す。
+ * - どの AI の答えも消さない。記事を変えた答えには「この版に戻す」を出し、その答えの節を今の記事に当て直す。
  * - 自分の AI と話している間は、新しい節を数秒ごとに読み、届いた提案を右の記事に差分で出す（再読み込みなし）。
  *   画面が閉じている間に届いた提案は、次に開いたときに出す（下書きの保存より新しい自分の AI の節）。
  * - 会話は節（1 つの指示と 1 つの回答）の木。表示するのは、選んだ葉から根までの道。どの節にも、誰の AI の答えかを出す。
@@ -30,8 +33,10 @@ import './chat.css';
 const GREETING =
   'こんにちは。一緒に記事を書きましょう。最近、何を作りましたか？授業の課題でも、個人で作ったものでも大丈夫です。';
 const STARTERS = ['ゲームを作った', 'Web サイトを作った', 'エラーで詰まって直した'];
-const LIMIT_NOTE = '今日の Hub の AI はここまでです。自分の AI をつなぐと続けられます。';
-export type Mode = 'choose' | 'own' | 'hub';
+/** 上限の知らせ。1 日の枠は UTC 0 時（日本の午前 9 時）に戻る。記事は手で書き続けられる。 */
+const LIMIT_NOTE = '今日の AI はここまでです。午前 9 時からまた話せます。';
+const BUSY_NOTE = '今日はサイト全体の AI がいっぱいです。午前 9 時からまた話せます。';
+export type Mode = 'own' | 'hub';
 const speakerName = (turn: ChatTurn) =>
   turn.speaker === 'own' ? (turn.agent ?? '自分の AI') : 'Hub の AI';
 const edited = (turn: ChatTurn) =>
@@ -64,6 +69,8 @@ export default function ChatPane({
   onToggleExpand,
   request = null,
   onState,
+  sessions,
+  onRestore,
 }: {
   client: ChatClient;
   fetcher: typeof fetch;
@@ -87,6 +94,10 @@ export default function ChatPane({
   request?: { id: number; prompt: string; parentId?: string | null } | null;
   /** 話している AI・送っている途中の指示・上限（キャンバスが同じ状態で送り口を出す）。 */
   onState?: (state: { mode: Mode; sending: string | null; limited: boolean }) => void;
+  /** 書くセッションの一覧と新しく書く（記事の画面だけ。DECISIONS 2026-12-17）。 */
+  sessions?: { current: string | null; onOpen: (draftId: string) => void; onNew: () => void };
+  /** その答えが記事に書いた節を、今の記事に当て直す（前の版に戻す）。 */
+  onRestore?: (turn: ChatTurn) => void;
 }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [leaf, setLeaf] = useState<string | null>(null);
@@ -95,7 +106,8 @@ export default function ChatPane({
   const [problem, setProblem] = useState<AiAssistError | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
-  const [mode, setMode] = useState<Mode>('choose');
+  const [mode, setMode] = useState<Mode>('hub');
+  const [listOpen, setListOpen] = useState(false);
   const [own, setOwn] = useState<{ name: string; tool: OwnAiToolId | null } | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   /** 自分の AI の提案で、まだ右の記事に出していないもの（1 つずつ出す）。 */
@@ -139,7 +151,7 @@ export default function ChatPane({
               : latestLeaf(value, value.find((t) => t.parentId === null) ?? null)),
         );
         if (newest) {
-          setMode((m) => (m === 'choose' ? (newest.speaker === 'own' ? 'own' : 'hub') : m));
+          setMode((m) => (m === 'hub' && newest.speaker === 'own' ? 'own' : m));
           const lastOwn = [...value].reverse().find((t) => t.speaker === 'own');
           if (lastOwn) setOwn((o) => o ?? { name: speakerName(lastOwn), tool: null });
         }
@@ -299,19 +311,46 @@ export default function ChatPane({
   }
 
   return (
-    <section className="chat-pane" aria-label="AI との会話" data-mode={mode}>
+    <section
+      className="chat-pane"
+      aria-label="AI との会話"
+      data-mode={mode}
+      data-list={sessions && listOpen ? '' : undefined}
+    >
       <header className="chat-head">
         <h2>
           <Icon name="sparkle" size={18} />
           AI と話して書く
         </h2>
-        {mode !== 'choose' && (
-          <span className={'chat-who chat-who--' + mode} role="status">
-            <Icon name={mode === 'own' ? 'plug' : 'sparkle'} size={14} />
-            {mode === 'own' ? (own?.name ?? '自分の AI') : 'Hub の AI'}
-          </span>
-        )}
+        {/* Hub の AI が既定（DECISIONS 2026-12-17）。札は自分の AI と話している間だけ出す。 */}
+        <span className={'chat-who chat-who--' + mode} role="status" hidden={mode !== 'own'}>
+          <Icon name="plug" size={14} />
+          {own?.name ?? '自分の AI'}
+        </span>
         <span className="chat-head-actions">
+          {sessions && (
+            <>
+              <Button
+                className="chat-icon-button"
+                aria-label="これまでの会話"
+                aria-expanded={listOpen}
+                onClick={() => setListOpen((v) => !v)}
+              >
+                <Icon name="clock" size={18} />
+              </Button>
+              <Button
+                className="chat-icon-button"
+                aria-label="新しく書く"
+                disabled={busy}
+                onClick={() => {
+                  setListOpen(false);
+                  sessions.onNew();
+                }}
+              >
+                <Icon name="plus" size={18} />
+              </Button>
+            </>
+          )}
           <Button
             className="chat-icon-button"
             aria-label="自分の AI をつなぐ"
@@ -329,6 +368,17 @@ export default function ChatPane({
           </Button>
         </span>
       </header>
+      {sessions && listOpen && (
+        <ChatSessions
+          client={client}
+          current={sessions.current}
+          onClose={() => setListOpen(false)}
+          onOpen={(id) => {
+            setListOpen(false);
+            if (!busy) sessions.onOpen(id);
+          }}
+        />
+      )}
       <ol
         className="chat-log"
         ref={log}
@@ -365,6 +415,17 @@ export default function ChatPane({
                   <small className="chat-edited">
                     <Icon name="pencil" size={14} />
                     {turn.speaker === 'own' ? '記事に提案' : '記事に反映'}
+                    {onRestore && (
+                      <Button
+                        className="chat-icon-button chat-restore"
+                        aria-label="この版に戻す"
+                        title="この版に戻す"
+                        disabled={busy}
+                        onClick={() => onRestore(turn)}
+                      >
+                        <Icon name="undo" size={14} />
+                      </Button>
+                    )}
                   </small>
                 )}
                 {siblings.length > 1 && (
@@ -412,21 +473,6 @@ export default function ChatPane({
           </li>
         )}
       </ol>
-      {mode === 'choose' && !loading && (
-        <div className="chat-choose">
-          <p className="chat-choose-lead">どの AI と話しますか？</p>
-          <Button className="chat-choose-own" onClick={() => setConnectOpen(true)}>
-            <Icon name="plug" size={22} />
-            <span>
-              <strong>自分の AI をつなぐ</strong>
-              <small>Claude・ChatGPT・Codex など、いつもの AI で</small>
-            </span>
-          </Button>
-          <Button className="chat-choose-hub" onClick={() => setMode('hub')}>
-            つながずに Hub の AI で試す（1 日の上限あり）
-          </Button>
-        </div>
-      )}
       {mode === 'own' && (
         <div className="chat-own">
           <p className="chat-own-wait" role="status">
@@ -483,7 +529,11 @@ export default function ChatPane({
       )}
       {problem && (
         <p className={'chat-problem' + (limited ? ' chat-problem--limit' : '')} role="alert">
-          {limited ? LIMIT_NOTE : problem.message}
+          {problem.reason === 'limit'
+            ? LIMIT_NOTE
+            : problem.reason === 'busy'
+              ? BUSY_NOTE
+              : problem.message}
           {limited && (
             <>
               {' '}
@@ -529,7 +579,7 @@ export default function ChatPane({
               maxLength={WRITING_CHAT_LIMITS.prompt * 2}
               disabled={disabled || limited}
               placeholder={
-                limited ? '今日はここまで。右の記事に自分で書けます' : '答えを書く（Enter で送る）'
+                limited ? '今日はここまで。記事は自分で書けます' : '答える・頼む（Enter で送る）'
               }
               onCompositionStart={() => (composing.current = true)}
               onCompositionEnd={() => (composing.current = false)}

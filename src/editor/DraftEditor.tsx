@@ -150,6 +150,8 @@ export default function DraftEditor({
   // AI と話して書く (DECISIONS 2026-12-09): the conversation on the left, this editor on the right.
   const chatClient = useMemo(() => createChatClient(csrfToken, fetcher), [csrfToken, fetcher]);
   const [chatOpen, setChatOpen] = useState(false);
+  /** 書くセッション（DECISIONS 2026-12-17）を切り替えたら増やし、会話の欄をまっさらに作り直す。 */
+  const [chatKey, setChatKey] = useState(0);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
   /**
@@ -166,7 +168,7 @@ export default function DraftEditor({
     mode: ChatMode;
     sending: string | null;
     limited: boolean;
-  }>({ mode: 'choose', sending: null, limited: false });
+  }>({ mode: 'hub', sending: null, limited: false });
   const backToCanvas = useCallback(() => {
     setFromCanvas(false);
     setChatView('canvas');
@@ -575,6 +577,7 @@ export default function DraftEditor({
     setPreview(false);
     setAiReview(null);
     setChatTags([]);
+    tagsSeeded.current = false;
     aiLines.current = new Set();
     aiLevel.current = null;
     setStatus(
@@ -668,8 +671,23 @@ export default function DraftEditor({
         aiLevel.current = null;
       });
   }
+  /** 開いたセッションの会話が集めたタグ（画面だけが持つ）を、読み込んだ会話から 1 回だけ戻す。 */
+  const tagsSeeded = useRef(false);
   const onChatTurns = useCallback((turns: ChatTurn[]) => {
     setChatTurns(turns);
+    if (turns.length && !tagsSeeded.current) {
+      tagsSeeded.current = true;
+      setChatTags((now) =>
+        turns.reduce(
+          (tags, t) =>
+            applyEdits(
+              { title: '', tags, body: '' },
+              { title: '', tags: t.edits.tags, sections: [] },
+            ).tags,
+          now,
+        ),
+      );
+    }
     for (const turn of turns)
       for (const section of turn.edits.sections)
         for (const line of section.body.split('\n'))
@@ -687,41 +705,105 @@ export default function DraftEditor({
   function leave() {
     if (!ordinary || !draft || lock.current || publicationLock.current || deletionOpen) return;
     if (!maySwitch(true)) return;
+    closeDraft();
+    setChatOpen(false);
+    setChatView('both');
+    focusAfterLeave.current = true;
+    setStatus(list.length ? LIST_READY : LIST_EMPTY);
+  }
+  /** 開いている下書きを閉じる（記事の管理へ戻る・新しく書く）。送るもの・消すものはない。 */
+  function closeDraft() {
     cancelAutosave();
     pendingFormat.current = null;
     compositionRef.current = false;
     setComposing(false);
     setBeforeAgent(null);
     setAgentMetadata(null);
-    setChatOpen(false);
-    setChatView('both');
     setFromCanvas(false);
     setChatTurns([]);
     setAiReview(null);
-    focusAfterLeave.current = true;
+    setChatTags([]);
     setDraft(null);
     setText({ title: '', body: '' });
     setLatest(null);
     setProblem(false);
     setAutosavePaused(false);
     setPreview(false);
-    setStatus(list.length ? LIST_READY : LIST_EMPTY);
+  }
+  /** 会話の欄を作り直す（別のセッションを開いた・新しく書く）。前のセッションへの頼みは送らない。 */
+  function freshChat() {
+    setChatRequest(null);
+    setChatKey((k) => k + 1);
+  }
+  /**
+   * 新しく書く（DECISIONS 2026-12-17）：今の下書きを閉じ、空の会話を開く。下書きは最初の返事を送ったときに作る。
+   * 開いている下書きは自動保存のとおり残り、「これまでの会話」から戻れる。
+   */
+  async function startNewSession() {
+    if (draftRef.current && !(await readyToSwitch())) return;
+    // Opened from the address while the draft list still loads: wait for it, briefly.
+    for (let waited = 0; lock.current && waited < 10000; waited += 100)
+      await new Promise((r) => setTimeout(r, 100));
+    if (!mounted.current || lock.current || publicationLock.current || deletionOpen) return;
+    if (draftRef.current) {
+      closeDraft();
+      setStatus(list.length ? LIST_READY : LIST_EMPTY);
+    }
+    freshChat();
+    setChatOpen(true);
+  }
+  /**
+   * セッションを切り替える前に、書きかけの本文を保存する（自動保存を待つ間に押しても確かめを出さない）。
+   * 保存できなかった・公開の設定が残っているときだけ、今までどおり確かめる。
+   */
+  async function readyToSwitch() {
+    const open = draftRef.current;
+    if (!open) return true;
+    let clean = same(currentText.current, open);
+    if (!clean) {
+      const saved = await save();
+      clean = Boolean(saved && same(currentText.current, saved));
+    }
+    return (clean && !preparationUnsaved.current && !agentSuggestionPending) || maySwitch();
+  }
+  /** これまでの会話から 1 つ開く（URL の ?chat=<id> も同じ）。 */
+  async function openSession(id: string) {
+    if (draftRef.current?.id === id) {
+      setChatOpen(true);
+      return;
+    }
+    await openChatDraft(id);
+  }
+  /** 書く画面を開いたら直前のセッションに戻る：公開していない、いちばん最近触ったセッション。無ければ新しく書く。 */
+  async function latestSession(): Promise<string | null> {
+    try {
+      const sessions = await chatClient.sessions();
+      return sessions.find((s) => s.published === null)?.draftId ?? null;
+    } catch {
+      return null;
+    }
   }
   /** /drafts?chat=<id>（自分の AI が案内する URL）：その下書きを開き、会話を横に出す。 */
   async function openChatDraft(id: string) {
+    if (!(await readyToSwitch())) return;
+    // The draft list may start loading meanwhile: wait for it, briefly, then open without a gap.
     for (let waited = 0; lock.current && waited < 10000; waited += 100)
       await new Promise((r) => setTimeout(r, 100));
     if (!mounted.current) return;
     setChatOpen(true);
-    await choose(id);
+    await choose(id, true);
   }
-  async function choose(id: string) {
-    if (lock.current || publicationLock.current || deletionOpen || !maySwitch()) return;
+  async function choose(id: string, checked = false) {
+    if (lock.current || publicationLock.current || deletionOpen || (!checked && !maySwitch()))
+      return;
     await run(async () => {
       setOpening(true);
       try {
         const value = await client.read(id);
-        if (mounted.current) open(value);
+        if (mounted.current) {
+          if (chatOpenRef.current && draftRef.current?.id !== value.id) freshChat();
+          open(value);
+        }
       } catch {
         if (mounted.current)
           setStatus('下書きを開けませんでした。現在の編集はこの画面に残っています。');
@@ -772,7 +854,7 @@ export default function DraftEditor({
       }
     }, true);
   }
-  async function save() {
+  async function save(): Promise<EditorDraft | null> {
     if (
       !writable ||
       !draft ||
@@ -781,14 +863,16 @@ export default function DraftEditor({
       deletionOpen ||
       (ordinary && (problem || compositionRef.current))
     )
-      return;
+      return null;
     const snapshot = { ...draft, ...text };
+    let saved: EditorDraft | null = null;
     await run(async () => {
       setStatus('送信した内容を保存しています…');
       setSaving(true);
       try {
         const value = await client.save(snapshot);
         if (!mounted.current) return;
+        saved = value;
         setDraft(value);
         remember(value);
         setLatest(null);
@@ -810,6 +894,7 @@ export default function DraftEditor({
         if (mounted.current) setSaving(false);
       }
     }, true);
+    return saved;
   }
   useEffect(() => {
     if (
@@ -935,6 +1020,7 @@ export default function DraftEditor({
       }
       if (!mounted.current) return;
       focusAfterDelete.current = true;
+      if (chatOpenRef.current) freshChat();
       setDraft(null);
       setText({ title: '', body: '' });
       setLatest(null);
@@ -1126,8 +1212,14 @@ export default function DraftEditor({
       {ordinary && writable && !draft && (status === LIST_READY || status === LIST_EMPTY) && (
         <TopicStarter onStart={(template, tag) => void create({ template, topicTag: tag })} />
       )}
-      {ordinary && writable && !draft && (
-        <ChatStarter onStart={() => setChatOpen(true)} onOpen={(id) => void openChatDraft(id)} />
+      {ordinary && writable && (
+        <ChatRoute
+          chatOpen={chatOpen}
+          draftId={draft?.id ?? null}
+          latest={latestSession}
+          onOpen={openSession}
+          onNew={startNewSession}
+        />
       )}
       {!ordinary && (
         <>
@@ -1200,6 +1292,7 @@ export default function DraftEditor({
               </Button>
             </div>
             <ChatPane
+              key={chatKey}
               client={chatClient}
               fetcher={fetcher}
               draftId={draft?.id ?? null}
@@ -1217,6 +1310,19 @@ export default function DraftEditor({
               onToggleExpand={() => setChatView((v) => (v === 'chat' ? 'both' : 'chat'))}
               request={chatRequest}
               onState={setChatState}
+              sessions={
+                ordinary
+                  ? {
+                      current: draft?.id ?? null,
+                      onOpen: (id) => void openSession(id),
+                      onNew: () => void startNewSession(),
+                    }
+                  : undefined
+              }
+              onRestore={(turn) => {
+                if (!applyChatTurn(turn, false))
+                  setStatus('今は記事に戻せません。少し待ってからもう一度お試しください。');
+              }}
             />
             {view === 'canvas' && (
               <Suspense
@@ -1227,6 +1333,7 @@ export default function DraftEditor({
                 }
               >
                 <ChatCanvas
+                  key={chatKey}
                   client={chatClient}
                   draftId={draft?.id ?? null}
                   turns={chatTurns}
@@ -2132,22 +2239,79 @@ function mcpSuggestion(
     : null;
 }
 
-/** The 「AI と話して書く」 entry arrives as /drafts?start=chat: open the conversation, once. */
-function ChatStarter({ onStart, onOpen }: { onStart: () => void; onOpen: (id: string) => void }) {
+/**
+ * 書くセッション（DECISIONS 2026-12-17）と URL を合わせる。
+ * - /drafts?start=chat（ヘッダーの「AI と話して書く」）：直前のセッションへ。無ければ新しく書く。
+ * - /drafts?chat=<下書きID>：そのセッション。/drafts?chat=new：新しく書く（まだ下書きは無い）。
+ * - 画面で開いたセッションは、URL を置き換えて同じ形にする（読み直し・別の端末でも同じ所へ戻れる）。
+ * 履歴は積まない（戻るボタンは書く画面の前のページへ戻る）。
+ */
+function ChatRoute({
+  chatOpen,
+  draftId,
+  latest,
+  onOpen,
+  onNew,
+}: {
+  chatOpen: boolean;
+  draftId: string | null;
+  latest: () => Promise<string | null>;
+  onOpen: (id: string) => Promise<void>;
+  onNew: () => void | Promise<void>;
+}) {
   const [params, setParams] = useSearchParams();
-  const done = useRef(false);
-  const wanted = params.get('start') === 'chat';
-  const chatDraft = params.get('chat');
-  const draftId = chatDraft && isChatId(chatDraft) ? chatDraft : null;
+  const start = params.get('start') === 'chat';
+  const raw = params.get('chat');
+  const wanted = raw === 'new' ? 'new' : raw && isChatId(raw) ? raw : null;
+  /** 画面と URL が最後に合っていた値（ここが書いた値は、もう一度開かない）。 */
+  const settled = useRef<string | null | undefined>(undefined);
+  const routing = useRef(false);
+  const [routed, setRouted] = useState(0);
+  // The handlers are recreated on every render; the route reacts to the URL only.
+  const handlers = useRef({ latest, onOpen, onNew });
+  handlers.current = { latest, onOpen, onNew };
   useEffect(() => {
-    if ((!wanted && !draftId) || done.current) return;
-    done.current = true;
-    const next = new URLSearchParams(params);
-    next.delete('start');
-    next.delete('chat');
-    setParams(next, { replace: true });
-    if (draftId) onOpen(draftId);
-    else onStart();
-  }, [wanted, draftId, params, setParams, onStart, onOpen]);
+    if (start) {
+      if (routing.current) return;
+      routing.current = true;
+      void handlers.current.latest().then((id) => {
+        routing.current = false;
+        setParams(
+          (now) => {
+            const next = new URLSearchParams(now);
+            next.delete('start');
+            next.set('chat', id ?? 'new');
+            return next;
+          },
+          { replace: true },
+        );
+      });
+      return;
+    }
+    if (!wanted || wanted === settled.current) return;
+    settled.current = wanted;
+    routing.current = true;
+    void Promise.resolve(
+      wanted === 'new' ? handlers.current.onNew() : handlers.current.onOpen(wanted),
+    ).finally(() => {
+      routing.current = false;
+      setRouted((n) => n + 1);
+    });
+  }, [start, wanted, setParams]);
+  const shown = chatOpen ? (draftId ?? 'new') : null;
+  useEffect(() => {
+    if (routing.current || start) return;
+    settled.current = shown;
+    if (shown === wanted) return;
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        if (shown) next.set('chat', shown);
+        else next.delete('chat');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [shown, wanted, start, routed, setParams]);
   return null;
 }

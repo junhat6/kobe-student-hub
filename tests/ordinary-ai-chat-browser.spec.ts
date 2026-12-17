@@ -75,10 +75,12 @@ test('a student talks with the AI, the article grows beside it, and it is publis
   await click(items.first());
   const chat = page.getByRole('region', { name: 'AI との会話' });
   await expect(chat).toBeVisible();
-  // 最初の選択（DECISIONS 2026-12-09）：自分の AI が先頭。ここでは Hub の AI（代わり）で試す。
-  await expect(chat.getByRole('button', { name: /自分の AI をつなぐ/ }).first()).toBeVisible();
-  await click(chat.getByRole('button', { name: 'つながずに Hub の AI で試す（1 日の上限あり）' }));
+  // Hub の AI が既定（DECISIONS 2026-12-17）：選ばずに入力欄から話せる。自分の AI はつなぐボタンから。
+  await expect(chat.getByRole('button', { name: '自分の AI をつなぐ' })).toBeVisible();
+  await expect(page.getByLabel('AI への返事', { exact: true })).toBeEnabled();
   await expect(chat).toContainText('何を作りましたか');
+  // The session is not made yet: the address says 「new」 and nothing was sent.
+  await expect(page).toHaveURL(/\/drafts\?chat=new$/);
   // Opening the screen alone sends nothing and makes no draft.
   expect(sent).toEqual([]);
   expect(await noHorizontalScroll(page)).toBe(true);
@@ -214,10 +216,11 @@ test('when the day is used up, the chat says so and the article stays writable b
   });
   await page.goto('/drafts?start=chat');
   const chat = page.getByRole('region', { name: 'AI との会話' });
-  await chat.getByRole('button', { name: 'つながずに Hub の AI で試す（1 日の上限あり）' }).click();
   await page.getByLabel('AI への返事', { exact: true }).fill('架空のゲームを作った');
   await page.getByLabel('AI への返事', { exact: true }).press('Enter');
-  await expect(chat.getByRole('alert')).toContainText('今日の Hub の AI はここまでです');
+  await expect(chat.getByRole('alert')).toContainText(
+    '今日の AI はここまでです。午前 9 時からまた話せます。',
+  );
   // 上限に達したら、自分の AI をつなぐ道へ案内する。
   await chat.getByRole('alert').getByRole('button', { name: '自分の AI をつなぐ' }).click();
   await expect(page.getByRole('dialog', { name: '自分の AI をつなぐ' })).toBeVisible();
@@ -267,4 +270,100 @@ test('「/AI にここを直してもらう」 and 「/AI に続きを聞いて�
   );
   await expect(chat.locator('.chat-msg--ai').last()).toContainText('どうやって直しましたか');
   expect(await noHorizontalScroll(page)).toBe(true);
+});
+
+test('a writing session survives leaving the page and reloading, earlier sessions open from the list, and an AI version comes back', async ({
+  page,
+}, info) => {
+  test.setTimeout(120000);
+  const mobile = info.project.name.includes('mobile');
+  await register(page, info);
+  const chat = page.getByRole('region', { name: 'AI との会話' });
+  const said = chat.locator('.chat-msg--me');
+  const body = page.getByLabel('Markdown本文', { exact: true });
+  const toArticle = async () => {
+    if (mobile) await page.getByRole('button', { name: /^記事/ }).click();
+  };
+  const toChat = async () => {
+    if (mobile) await page.getByRole('button', { name: '会話', exact: true }).click();
+  };
+  const answer = async (words: string) => {
+    await page.getByLabel('AI への返事', { exact: true }).fill(words);
+    await page.getByLabel('AI への返事', { exact: true }).press('Enter');
+  };
+  const writeMenu = async () => {
+    await page.getByRole('button', { name: '書く' }).click();
+    await page.getByRole('menuitem').first().click();
+  };
+
+  // 1. A first session: the address names it once the first answer made the draft.
+  await page.goto('/');
+  await writeMenu();
+  await expect(page).toHaveURL(/\/drafts\?chat=new$/);
+  await answer('架空の横スクロールのゲームを作りました');
+  await expect(chat).toContainText('いちばん詰まったのはどこですか', { timeout: 15000 });
+  await expect(page).toHaveURL(/\/drafts\?chat=[0-9a-f-]{36}$/);
+  const first = new URL(page.url()).searchParams.get('chat')!;
+  await answer('壁にぶつかると止まってしまった');
+  await expect(chat).toContainText('どうやって直しましたか', { timeout: 15000 });
+  await expect(page.locator('.editor-save-state')).toHaveText('保存済み', { timeout: 15000 });
+
+  // 2. Another page, then 「AI と話して書く」 again: the same session, not a blank one, with its tags.
+  await page.goto('/');
+  await writeMenu();
+  await expect(page).toHaveURL(new RegExp(`\\?chat=${first}$`));
+  await expect(said).toHaveCount(2);
+  await toArticle();
+  await expect(page.getByLabel('タイトル', { exact: true })).toHaveValue(
+    'Unity で 2D アクションを作って、壁に張り付く問題を直した',
+  );
+  await expectBody(body, /## 詰まったところ/);
+  await expect(page.getByRole('group', { name: 'タグ' })).toContainText('ゲーム制作');
+  await shot(page, info, '06-session-back');
+
+  // 3. A reload keeps it too (nothing is kept on the device; the server has the session).
+  await page.reload();
+  await expect(said).toHaveCount(2);
+  expect(await storageEmpty(page)).toBe(true);
+
+  // 4. An AI version comes back after it was undone, as a change that can be undone again.
+  await toChat();
+  await answer('壁の摩擦を 0 にしたら直った');
+  await expect(chat).toContainText('よければ公開できます', { timeout: 15000 });
+  await toArticle();
+  const review = page.getByRole('region', { name: 'AI が直した所' });
+  await review.getByRole('button', { name: '戻す' }).click();
+  expect(await bodyValue(body)).not.toContain('## どう直したか');
+  await toChat();
+  await chat.locator('.chat-turn').last().getByRole('button', { name: 'この版に戻す' }).click();
+  await toArticle();
+  await expectBody(body, /## どう直したか/);
+  await expect(review).toBeVisible();
+  await toChat();
+
+  // 5. 新しく書く starts an empty session; the list shows both and opens the earlier one.
+  await chat.getByRole('button', { name: '新しく書く' }).click();
+  await expect(page).toHaveURL(/\?chat=new$/);
+  await expect(said).toHaveCount(0);
+  await answer('架空の天気アプリを Flutter で作った');
+  await expect(said).toHaveCount(1);
+  await expect(chat.locator('.chat-msg--ai').last()).toContainText('いちばん詰まった', {
+    timeout: 15000,
+  });
+  await expect(page).toHaveURL(/\?chat=[0-9a-f-]{36}$/);
+  expect(new URL(page.url()).searchParams.get('chat')).not.toBe(first);
+  await chat.getByRole('button', { name: 'これまでの会話' }).click();
+  const list = chat.getByRole('navigation', { name: 'これまでの会話' });
+  await expect(list.getByRole('button')).toHaveCount(2, { timeout: 15000 });
+  // The fictional AI names both sessions alike; the open one is marked, the earlier one is not.
+  const earlier = list.locator('.chat-session:not([aria-current])');
+  await expect(earlier).toHaveCount(1);
+  await expect(earlier).toContainText('Unity で 2D アクションを作って');
+  await shot(page, info, '07-session-list');
+  const axe = await new AxeBuilder({ page }).include('.chat-pane').analyze();
+  expect(axe.violations).toEqual([]);
+  expect(await noHorizontalScroll(page)).toBe(true);
+  await earlier.click();
+  await expect(page).toHaveURL(new RegExp(`\\?chat=${first}$`));
+  await expect(said).toHaveCount(3);
 });

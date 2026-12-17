@@ -101,12 +101,12 @@ test('a student connects their own AI from the chat, talks with it, and the arti
     await target.click();
   };
 
-  // 1. Before connecting: 自分の AI をつなぐ comes first and stands out; Hub の AI is the quiet option.
+  // 1. Before connecting: Hub の AI is the default (DECISIONS 2026-12-17); 自分の AI をつなぐ stays one press away.
   await page.goto('/drafts?start=chat');
   const chat = page.getByRole('region', { name: 'AI との会話' });
   const own = chat.getByRole('button', { name: /^自分の AI をつなぐ/ }).last();
   await expect(own).toBeVisible();
-  await expect(chat.getByRole('button', { name: /Hub の AI で試す/ })).toBeVisible();
+  await expect(page.getByLabel('AI への返事', { exact: true })).toBeVisible();
   expect(await noHorizontalScroll(page)).toBe(true);
   await shot(page, info, '01-before-connect');
 
