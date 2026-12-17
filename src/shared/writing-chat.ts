@@ -118,6 +118,8 @@ export const WRITING_CHAT_WAIT_GRACE_MS = 30_000;
 export const WRITING_CHAT_TAKE_MS = 5 * 60_000;
 /** 1 つの下書きで答えを待てる頼みの数（Hub の AI と同じく、1 つずつ）。 */
 export const WRITING_CHAT_PENDING = 1;
+/** 1 人が同時に待ち受けられる書くセッションの数（長い呼び出しを増やして負荷を上げられないように）。 */
+export const WRITING_CHAT_LISTENING = 3;
 /** 1 つの下書きに置ける頼みの数（取り下げを含む）。 */
 export const WRITING_CHAT_REQUESTS = 200;
 export interface OwnRequest {

@@ -69,7 +69,8 @@ export function productionConfig(inputs, root = process.cwd()) {
     account_id: inputs.accountId,
     main: r('worker/index.ts'),
     compatibility_date: '2026-11-03',
-    compatibility_flags: ['nodejs_compat'],
+    // enable_request_signal：呼んだ側が切れたら request.signal が止まる（自分の AI の待ち受けを切断で止める。DECISIONS 2026-12-17）。
+    compatibility_flags: ['nodejs_compat', 'enable_request_signal'],
     // workers.dev は現状どおり有効（障害時に独自ドメインを切り分けるため）。preview URL は出さない。
     workers_dev: true,
     preview_urls: false,

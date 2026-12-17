@@ -3,7 +3,9 @@
 --   （taken_at_ms）、add_writing_turn に request_id を渡して答える（turn_id）。本人が Hub の AI に頼み直すと withdrawn_at_ms が入る。
 --   行は消さない（頼みの文は本人のもの。答えの節は writing_chat_turns に残る）。下書き・アカウントが消えると行も消える。
 -- writing_chat_listeners：その下書きを今どの接続が待ち受けているか（下書きごとに 1 行）。待ち受けの呼び出しのたびに
---   seen_at_ms と until_ms（その呼び出しが待つ終わり）を書く。画面は until_ms から「待ち受け中／切れている」を出す。
+--   seen_at_ms と until_ms（その呼び出しが待つ終わり）と wait_id（その呼び出しの印）を書く。後から来た呼び出しが印を
+--   書き換えると、前の呼び出しは次に見に行ったときに終わる（同じ下書きを同時に待つのは 1 つ）。画面は until_ms から
+--   「待ち受け中／切れている」を出す。
 --   agent_name は接続のときにアプリが名乗った名前、grant_id はその接続（AI 記者の鍵の口は NULL）。公開 DTO には出さない。
 -- 書き込みは Worker が本人の接続（または本人のセッション・CSRF）・在籍・下書きの所有を同じ文で確かめる。
 -- trigger が同じ境界をもう一度確かめる：本人が active で、下書きが本人のもの、親・答えの節が同じ下書きのもの。
@@ -47,13 +49,16 @@ CREATE TABLE IF NOT EXISTS writing_chat_listeners (
  grant_id TEXT CHECK(grant_id IS NULL OR length(grant_id)=36),
  agent_name TEXT NOT NULL CHECK(length(agent_name) BETWEEN 1 AND 100),
  seen_at_ms INTEGER NOT NULL CHECK(typeof(seen_at_ms)='integer' AND seen_at_ms BETWEEN 0 AND 253402300799999),
- until_ms INTEGER NOT NULL CHECK(typeof(until_ms)='integer' AND until_ms BETWEEN 0 AND 253402300799999)
+ until_ms INTEGER NOT NULL CHECK(typeof(until_ms)='integer' AND until_ms BETWEEN 0 AND 253402300799999),
+ wait_id TEXT NOT NULL CHECK(length(wait_id)=36)
 );
+-- @statement
+CREATE INDEX IF NOT EXISTS writing_chat_listeners_owner ON writing_chat_listeners(owner_account_id,until_ms);
 -- @statement
 CREATE TRIGGER IF NOT EXISTS writing_chat_listeners_valid_insert BEFORE INSERT ON writing_chat_listeners BEGIN
  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM private_accounts WHERE id=NEW.owner_account_id AND status='active')
   OR NOT EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=NEW.draft_id AND d.owner_account_id=NEW.owner_account_id)
-  OR (NEW.grant_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM agent_grants g WHERE g.id=NEW.grant_id AND g.account_id=NEW.owner_account_id))
+  OR (NEW.grant_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM agent_grants g WHERE g.id=NEW.grant_id AND g.account_id=NEW.owner_account_id AND g.revoked_at_ms IS NULL))
  THEN RAISE(ABORT,'writing chat listener unavailable') END;
 END;
 -- @statement
@@ -61,6 +66,6 @@ CREATE TRIGGER IF NOT EXISTS writing_chat_listeners_valid_update BEFORE UPDATE O
  SELECT CASE WHEN NEW.draft_id<>OLD.draft_id OR NEW.owner_account_id<>OLD.owner_account_id
   OR NOT EXISTS(SELECT 1 FROM private_accounts WHERE id=NEW.owner_account_id AND status='active')
   OR NOT EXISTS(SELECT 1 FROM private_article_drafts d WHERE d.id=NEW.draft_id AND d.owner_account_id=NEW.owner_account_id)
-  OR (NEW.grant_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM agent_grants g WHERE g.id=NEW.grant_id AND g.account_id=NEW.owner_account_id))
+  OR (NEW.grant_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM agent_grants g WHERE g.id=NEW.grant_id AND g.account_id=NEW.owner_account_id AND g.revoked_at_ms IS NULL))
  THEN RAISE(ABORT,'writing chat listener unavailable') END;
 END;
