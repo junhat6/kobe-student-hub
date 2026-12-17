@@ -345,15 +345,29 @@ test('a writing session survives leaving the page and reloading, earlier session
   await chat.getByRole('button', { name: '新しく書く' }).click();
   await expect(page).toHaveURL(/\?chat=new$/);
   await expect(said).toHaveCount(0);
+  // While the AI answers, the list can be read but not opened (like ＋), instead of a click that does nothing.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/private/writing-chat/*', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
   await answer('架空の天気アプリを Flutter で作った');
   await expect(said).toHaveCount(1);
+  await chat.getByRole('button', { name: 'これまでの会話' }).click();
+  const list = chat.getByRole('navigation', { name: 'これまでの会話' });
+  await expect(list.locator('.chat-session')).toHaveCount(1, { timeout: 15000 });
+  await expect(list.locator('.chat-session')).toBeDisabled();
+  await chat.getByRole('button', { name: 'これまでの会話' }).click();
+  await expect(list).toHaveCount(0);
+  release();
   await expect(chat.locator('.chat-msg--ai').last()).toContainText('いちばん詰まった', {
     timeout: 15000,
   });
+  await page.unroute('**/api/private/writing-chat/*');
   await expect(page).toHaveURL(/\?chat=[0-9a-f-]{36}$/);
   expect(new URL(page.url()).searchParams.get('chat')).not.toBe(first);
   await chat.getByRole('button', { name: 'これまでの会話' }).click();
-  const list = chat.getByRole('navigation', { name: 'これまでの会話' });
   await expect(list.getByRole('button')).toHaveCount(2, { timeout: 15000 });
   // The fictional AI names both sessions alike; the open one is marked, the earlier one is not.
   const earlier = list.locator('.chat-session:not([aria-current])');

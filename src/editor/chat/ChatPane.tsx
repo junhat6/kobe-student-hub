@@ -372,10 +372,11 @@ export default function ChatPane({
         <ChatSessions
           client={client}
           current={sessions.current}
+          busy={busy}
           onClose={() => setListOpen(false)}
           onOpen={(id) => {
             setListOpen(false);
-            if (!busy) sessions.onOpen(id);
+            sessions.onOpen(id);
           }}
         />
       )}

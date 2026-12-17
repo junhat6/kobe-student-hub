@@ -21,11 +21,14 @@ const when = (n: number) =>
 export default function ChatSessions({
   client,
   current,
+  busy = false,
   onOpen,
   onClose,
 }: {
   client: ChatClient;
   current: string | null;
+  /** AI が答えている間は開けない（見出しの「＋」と同じ）。 */
+  busy?: boolean;
   onOpen: (draftId: string) => void;
   onClose: () => void;
 }) {
@@ -54,7 +57,7 @@ export default function ChatSessions({
   // Once the list arrives, the keyboard starts on its first (most recent) session.
   const loaded = rows !== null;
   useEffect(() => {
-    if (loaded) panel.current?.querySelector<HTMLElement>('button, a')?.focus();
+    if (loaded) panel.current?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus();
   }, [loaded]);
   return (
     <nav className="chat-sessions" aria-label="これまでの会話" ref={panel}>
@@ -79,6 +82,7 @@ export default function ChatSessions({
               <Button
                 className="chat-session"
                 aria-current={s.draftId === current ? 'true' : undefined}
+                disabled={busy}
                 onClick={() => onOpen(s.draftId)}
               >
                 <span className="chat-session-title">{s.title.trim() || s.first}</span>
