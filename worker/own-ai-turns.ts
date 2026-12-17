@@ -442,46 +442,52 @@ export async function waitForRequest(
       .catch(() => undefined);
   // 時計ではなく回数で区切る（呼び出しの長さが時計の進みに左右されない）。
   const ticks = Math.max(0, Math.floor(waitMs / intervalMs));
-  for (let tick = 0; ; tick += 1) {
-    const now = clock();
-    const state = await store.claim({
-      accountId: o.accountId,
-      draftId: o.draftId,
-      guardSql: o.guardSql,
-      guardBinds: o.guardBinds(),
-      now,
-      staleBefore: now - WRITING_CHAT_TAKE_MS,
-      waitId,
-    });
-    if (state.request) {
-      // 受け取ったら、この呼び出しの待ち受けはここで終わり（答えを書いている間は「受け取った頼み」で待ち受け中と見なす）。
-      await finish(true);
-      return { ok: true, request: state.request };
-    }
-    if (!state.live) {
-      await finish(true);
-      return { ok: false, reason: 'refused' };
-    }
-    if (!state.mine) {
-      await finish(false);
-      return { ok: true, request: null };
-    }
-    if (options.signal?.aborted) {
-      await finish(true);
-      return { ok: true, request: null };
-    }
-    if (tick >= ticks) {
-      await finish(false);
-      return { ok: true, request: null };
-    }
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, intervalMs);
-      function done() {
-        clearTimeout(timer);
-        options.signal?.removeEventListener('abort', done);
-        resolve();
+  try {
+    for (let tick = 0; ; tick += 1) {
+      const now = clock();
+      const state = await store.claim({
+        accountId: o.accountId,
+        draftId: o.draftId,
+        guardSql: o.guardSql,
+        guardBinds: o.guardBinds(),
+        now,
+        staleBefore: now - WRITING_CHAT_TAKE_MS,
+        waitId,
+      });
+      if (state.request) {
+        // 受け取ったら、この呼び出しの待ち受けはここで終わり（答えを書いている間は「受け取った頼み」で待ち受け中と見なす）。
+        await finish(true);
+        return { ok: true, request: state.request };
       }
-      options.signal?.addEventListener('abort', done, { once: true });
-    });
+      if (!state.live) {
+        await finish(true);
+        return { ok: false, reason: 'refused' };
+      }
+      if (!state.mine) {
+        await finish(false);
+        return { ok: true, request: null };
+      }
+      if (options.signal?.aborted) {
+        await finish(true);
+        return { ok: true, request: null };
+      }
+      if (tick >= ticks) {
+        await finish(false);
+        return { ok: true, request: null };
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, intervalMs);
+        function done() {
+          clearTimeout(timer);
+          options.signal?.removeEventListener('abort', done);
+          resolve();
+        }
+        options.signal?.addEventListener('abort', done, { once: true });
+      });
+    }
+  } catch (error) {
+    // D1 の失敗などで抜けても lease は返す（返せなくても until_ms を過ぎれば数えない）。
+    await finish(false);
+    throw error;
   }
 }
