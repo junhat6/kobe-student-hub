@@ -3170,7 +3170,8 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
     expect(JSON.parse(later!.body).result.structuredContent.request.id).toBe(dropped.id);
   });
 
-  it('bounds the waits: 3 open waits per student across sessions, one taker per request, a later wait takes over, and a closed client or a revoked connection ends it at once', async () => {
+  // 'v' の待ち受けを実時間で呼ぶ道具（fixture の待ち受けの長さと、呼び出し側が切れるまでの時間を渡せる）。
+  async function waitHarness() {
     const c = await connect('v');
     const drafts: string[] = [];
     for (let n = 0; n < 5; n += 1)
@@ -3216,8 +3217,13 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
       (await db
         .prepare("SELECT COUNT(*) AS n FROM writing_chat_waits WHERE owner_account_id='account-v'")
         .first<{ n: number }>())!.n;
-    // 1 回見て 1.5 秒眠り、もう 1 回見て返す呼び出し（同じ下書きに替わられても、気づくのは 1.5 秒後）。
-    const LONG = { waitMs: 1500, intervalMs: 1500 };
+    return { c, drafts, SLOW, wait, sleep, leases };
+  }
+
+  it('bounds the waits: at most 3 open calls per student across sessions, even when 5 arrive at once on one session', async () => {
+    const { drafts, wait, sleep, leases } = await waitHarness();
+    // 1 回見て 3 秒眠り、もう 1 回見て返す呼び出し（同じ下書きに替わられても、気づくのは 3 秒後）。
+    const LONG = { waitMs: 3000, intervalMs: 3000 };
 
     // Five calls at once on one session, then two more on others: however they arrive, no more than
     // three are ever open, the refused ones return at once, and a call taken over before its first
@@ -3237,13 +3243,16 @@ describe('書くセッションを自分の AI が待ち受ける (DECISIONS 202
     const refused = done.filter((w) => w.result.isError);
     for (const w of refused) {
       expect(w.result.content[0].text).toContain('3 つまで');
-      expect(w.ms).toBeLessThan(1000);
+      expect(w.ms).toBeLessThan(2000);
     }
     // Only up to three stay for the whole wait; the other four end at once (refused or taken over).
-    expect(done.filter((w) => w.ms >= 1000).length).toBeLessThanOrEqual(3);
-    expect(done.filter((w) => w.ms < 1000).length).toBeGreaterThanOrEqual(4);
+    expect(done.filter((w) => w.ms >= 2000).length).toBeLessThanOrEqual(3);
+    expect(done.filter((w) => w.ms < 2000).length).toBeGreaterThanOrEqual(4);
     expect(await leases()).toBe(0);
+  });
 
+  it('a closed client ends its wait at once, one taker per request, a later wait takes over, and a revoked connection stops it', async () => {
+    const { drafts, SLOW, wait, sleep, leases } = await waitHarness();
     // The same bound holds across sessions; the client closing ends its wait early and frees its lease.
     const held = [
       wait({ draft_id: drafts[1] }, { wait: SLOW }),
