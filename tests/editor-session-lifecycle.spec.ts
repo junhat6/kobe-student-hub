@@ -1,4 +1,5 @@
 import { expectBody } from './helpers/body-editor';
+import { realVisibilityTransport } from './helpers/real-visibility-cdp';
 import { test, expect, chromium, type Page, type Route, type Request } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -320,8 +321,10 @@ test('actual background tab cannot reveal after delayed proof; fresh foreground 
         reject(Error('isolated browser exited'));
       });
     });
-    // noDefaults avoids Playwright's forced focus/visibility override on its normal pages.
-    browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
+    // The transport drops Playwright's forced focus emulation, which would keep a background tab visible.
+    browser = await chromium.connectOverCDP(await realVisibilityTransport(endpoint), {
+      noDefaults: true,
+    });
     const context = browser.contexts()[0];
     await context.route('**/*', (r) =>
       r.request().url().startsWith(origin) ? r.continue() : r.abort(),
