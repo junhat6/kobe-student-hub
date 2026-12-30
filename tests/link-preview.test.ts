@@ -97,7 +97,7 @@ describe('parseHead', () => {
       `<html><head><title>タイトル要素</title>
       <meta property="og:title" content="OGP &amp; タイトル">
       <meta name='twitter:title' content='twitter'>
-      <meta content="説明&#x3002;‮逆向き" name="description">
+      <meta content="説明&#x3002;\u202e逆向き" name="description">
       <meta property="og:site_name" content="例のサイト">
       <meta property="og:image" content="/img/card.png">
       </head><body><meta property="og:title" content="本文の中は読まない"></body></html>`,

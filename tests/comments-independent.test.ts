@@ -433,11 +433,11 @@ describe('public DTO and body text', () => {
   });
 
   it('control, bidi override and NUL text is refused; javascript: stays plain text', async () => {
-    for (const bad of ['\u0007', '\u001b[31m', '‮', '⁦', '⁩', '\u0085', ' '])
+    for (const bad of ['\u0007', '\u001b[31m', '\u202e', '\u2066', '\u2069', '\u0085', ' '])
       expect(commentBody('a' + bad + 'b'), JSON.stringify(bad)).toBeNull();
     const a = await article(0, '検証 本文');
     nextDay();
-    expect((await post(2, a, 'a‮b')).status).toBe(404);
+    expect((await post(2, a, 'a\u202eb')).status).toBe(404);
     expect((await post(2, a, 'a\u0000b')).status).toBe(404);
     const js = await posted(2, a, 'javascript:alert(1) <img src=x onerror=alert(1)>');
     const body = (

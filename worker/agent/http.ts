@@ -172,7 +172,11 @@ function redirectMatches(registered: string[], candidate: string) {
 const cleanName = (value: unknown) => {
   const name =
     typeof value === 'string'
-      ? Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim())
+      ? Array.from(
+          value
+            .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+            .trim(),
+        )
           .slice(0, 100)
           .join('')
       : '';

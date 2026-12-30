@@ -199,7 +199,7 @@ function decodeEntities(value: string): string {
 /** Plain one-line text: no control or bidi-override characters, collapsed spaces, bounded. */
 export function cleanText(value: string, max: number): string {
   const text = decodeEntities(value)
-    .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const chars = Array.from(text);
