@@ -2010,7 +2010,7 @@ describe('project drafts through MCP (#298): own unpublished drafts only, publis
       { ...fields, title: 'x'.repeat(201) },
       { ...fields, title: '二行\n作品名' },
       { ...fields, title: '⠀​' },
-      { ...fields, title: 'a‮bc' },
+      { ...fields, title: 'a\u202ebc' },
       { ...fields, description: 'd'.repeat(4001) },
       { ...fields, description: { file: 'a.md' } },
       { ...fields, github_url: 'http://github.com/example' },
